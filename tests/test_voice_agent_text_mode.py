@@ -142,3 +142,5 @@ async def test_a_cancelled_tool_call_finishes_its_thread_before_the_call_is_save
         await running
     await call.idle()
     assert tools.record.outcome == "booked" and len(tools.calendar.all_booked()) == 1
+    last = read_call(tmp_path / "turns.jsonl", "call-1")[-1]
+    assert last["kind"] == "tool_result" and last["ok"] and last["after_cancel"]

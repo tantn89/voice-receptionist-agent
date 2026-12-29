@@ -9,7 +9,6 @@ record. Nothing here knows about audio, so the same agent runs in text-only test
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -99,9 +98,13 @@ class Receptionist(Agent):
                     result = await asyncio.shield(worker)
                 except asyncio.CancelledError:
                     # The session is closing. A thread cannot be stopped, so wait for it (its deadline
-                    # bounds the wait) before releasing the lock, then let the cancellation through.
-                    with contextlib.suppress(Exception):
-                        await worker
+                    # bounds the wait), log how it ended, then let the cancellation through.
+                    try:
+                        finished = await worker
+                        log.event("tool_result", tool=name, ok=True, result=finished, ms=_ms(started), after_cancel=True)
+                    except Exception as error:
+                        log.event("tool_result", tool=name, ok=False, refused=f"{type(error).__name__}: {error}",
+                                  ms=_ms(started), after_cancel=True)
                     raise
             except DeadlineExceeded:
                 services.tools.record.tool_errors += 1

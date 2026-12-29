@@ -135,3 +135,16 @@ def test_no_slot_lands_on_a_wall_time_that_does_not_exist(clinic: ClinicProfile,
     booked = calendar.book("consultation", slots[1], "Ana Silva", "5550101", NOW)
     elapsed = booked.ends_at.astimezone(dt.UTC) - booked.starts_at.astimezone(dt.UTC)  # wall clocks skip an hour
     assert elapsed == dt.timedelta(minutes=30) and f"{booked.ends_at:%H:%M}" == "03:00"
+
+
+def test_the_repeated_hour_in_autumn_is_not_double_booked(clinic: ClinicProfile, tmp_path) -> None:
+    # US clocks fall back from 02:00 to 01:00 on Sunday 2027-11-07, so 01:30 happens twice.
+    night = dataclasses.replace(clinic, hours={"sunday": (dt.time(0, 30), dt.time(3, 0))}, booking_horizon_days=400)
+    calendar = AppointmentCalendar(night, tmp_path / "autumn.sqlite")
+    day = dt.date(2027, 11, 7)
+    slots = calendar.free_slots("consultation", day, NOW)
+    first_half_past_one = next(s for s in slots if f"{s:%H:%M}" == "01:30")
+    calendar.book("consultation", first_half_past_one, "Ana Silva", "5550101", NOW)
+    with pytest.raises(BookingError):
+        calendar.book("consultation", first_half_past_one, "Ben Ode", "5550102", NOW)
+    assert len(calendar.all_booked()) == 1

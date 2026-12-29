@@ -144,7 +144,10 @@ class AppointmentCalendar:
     def _check_slot(self, connection: sqlite3.Connection, service: str, start: dt.datetime, now: dt.datetime,
                     skip_id: int | None = None) -> dt.datetime:
         local = start.astimezone(self.clinic.timezone)
-        if local not in self._free(connection, service, local.date(), now, skip_id):
+        # Compare instants, not wall times: on the fall-back day 01:30 happens twice, and two datetimes
+        # in the same zone compare by wall time.
+        free = {slot.astimezone(dt.UTC) for slot in self._free(connection, service, local.date(), now, skip_id)}
+        if start.astimezone(dt.UTC) not in free:
             if self.clinic.opening_hours(local.date()) is None:
                 reason = self.clinic.closed_dates.get(local.date(), "the clinic is closed that day")
                 raise BookingError(f"{local:%A %B} {local.day} is not available: {reason}")

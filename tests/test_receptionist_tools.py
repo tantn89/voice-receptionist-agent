@@ -87,3 +87,9 @@ def test_an_exact_time_gets_a_yes_or_the_free_ranges(tools: ReceptionistTools) -
     tools.book_appointment("checkup", "2027-01-06", "15:00", "Ana Silva", "5550101234")
     said = tools.check_availability("checkup", "2027-01-06", "15:00")
     assert "is not free" in said and "4:00 PM to 6:00 PM" in said
+
+
+def test_availability_for_a_move_uses_the_appointments_own_visit(tools: ReceptionistTools) -> None:
+    tools.book_appointment("whitening", "2027-01-05", "09:00", "Ana Silva", "5550101234")  # 90 minutes
+    said = tools.check_availability("consultation", "2027-01-05", "09:30", moving_appointment_id=1, phone="5550101234")
+    assert "teeth whitening" in said  # checked as the 90-minute whitening it is, not a 30-minute consultation

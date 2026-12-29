@@ -123,9 +123,10 @@ class ReceptionistTools:
         moving = None
         if moving_appointment_id:  # the caller is moving this appointment, so its own slot counts as free
             try:
-                moving = self.calendar.owned(self._appointment_id(moving_appointment_id), self._phone(phone), now).appointment_id
+                owned = self.calendar.owned(self._appointment_id(moving_appointment_id), self._phone(phone), now)
             except BookingError as error:
                 raise ToolRefusal(str(error)) from None
+            moving, key = owned.appointment_id, owned.service  # a move keeps the visit, and so its length
         slots = self.calendar.free_slots(key, day, now, moving)
         name = self.clinic.services[key].name
         if time.strip():
