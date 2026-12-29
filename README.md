@@ -18,13 +18,12 @@ stage took, what failed), and the failure modes are planted and tested.
 
 | What was checked | Result | Evidence |
 |---|---|---|
-| Scripted calls, real model (Gemini 3.5 Flash-Lite), the scenarios' fixed caller lines | RESULT_FIXED | [`scenarios-live-fixed-lines.json`](results/scenarios-live-fixed-lines.json) |
-| The same calls with a second model playing the caller from a goal (Groq gpt-oss) | RESULT_MODEL | [`scenarios-live-model-caller.json`](results/scenarios-live-model-caller.json) |
-| Earlier model-caller runs, before fixing what they found | 9/12, then 21/24 (see [what the live runs caught](#what-the-live-runs-caught)) | [`run1`](results/scenarios-live-model-caller-run1.json), [`run2`](results/scenarios-live-model-caller-run2.json) |
+| Scripted calls, real model (Gemini 3.5 Flash-Lite), the scenarios' fixed caller lines, on the reviewed code | **11/11** completed calls passed; the 12th never got an answer from the model API (free-tier limits), so it counts as not run, not passed | [`scenarios-live-fixed-lines.json`](results/scenarios-live-fixed-lines.json) |
+| The same calls with a second model playing the caller from a goal (Groq gpt-oss-120b) | run 1 **9/12**, run 2 **21/24**, both on earlier code; each failure was read and fixed (see [what the live runs caught](#what-the-live-runs-caught)). A run on the final code is still to do: both free tiers' daily quotas ran out | [`run1`](results/scenarios-live-model-caller-run1.json), [`run2`](results/scenarios-live-model-caller-run2.json) |
 | 100 calls at once racing for one slot, one worker process (text mode) | exactly **1** booking, 0 crashed calls | [`load-test-text-mode.json`](results/load-test-text-mode.json) |
 | 100 calls at once booking different slots | **100/100** booked, 0 double bookings; booking tool p50 433 ms, p95 1.5 s | same |
 | A calendar write held up past its 8-second budget | rolled back, never committed after the caller was told it failed (tested) | [`test_voice_agent_text_mode.py`](tests/test_voice_agent_text_mode.py) |
-| Offline tests (no key, no network) | 51 tests and 12 scripted calls, in CI | [`ci.yml`](.github/workflows/ci.yml) |
+| Offline tests (no key, no network) | 57 tests, including the 12 scripted calls, in CI | [`ci.yml`](.github/workflows/ci.yml) |
 | Latency on real phone calls | not measured yet (see [limits](#limits)) | |
 
 ---
@@ -107,7 +106,7 @@ Offline, no key (about 20 seconds):
 
 ```bash
 uv sync
-uv run pytest                        # 51 tests, 12 scripted calls
+uv run pytest                        # 57 tests, including the 12 scripted calls
 uv run python scripts/demo.py        # scripted calls, one call's timeline, two planted faults
 uv run python scripts/load_test.py   # 1 to 100 concurrent calls in text mode
 ```
