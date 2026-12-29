@@ -160,6 +160,11 @@ like.
 - **English only**, one fictional clinic, US time. Not a medical device: the agent does not give
   dental advice and sends emergencies to the first emergency slot or the emergency room.
 - Model behaviour changes between versions and providers; the scenario runner is how to re-check it.
+- **Security checks before publishing (2026-12-29):** every commit was searched for the real keys used
+  in development and scanned with detect-secrets (nothing found); phone numbers are masked in logs and
+  in `results/`. `pip-audit` reports one advisory, in Pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9, a crafted
+  TIFF can crash `ImageMath` division). Pillow arrives through the OpenAI/Groq plugins' image extra;
+  this project never opens an image, and no fixed release exists yet.
 
 ## Repository map
 
