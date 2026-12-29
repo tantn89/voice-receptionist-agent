@@ -11,6 +11,7 @@ Written after the pattern of LiveKit's own tests/fake_llm.py (Apache-2.0).
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -30,8 +31,10 @@ class ScriptExhausted(AssertionError):
 
 
 class ScriptedLLM(LLM):
-    def __init__(self, steps: list[ScriptStep]) -> None:
+    def __init__(self, steps: list[ScriptStep], think_seconds: float = 0.0) -> None:
+        """think_seconds delays each reply, to stand in for a real model's time to first token."""
         super().__init__()
+        self.think_seconds = think_seconds
         self.steps = list(steps)
         self.position = 0
         self.seen: list[str] = []
@@ -61,9 +64,12 @@ class _ScriptedStream(LLMStream):
                  conn_options: APIConnectOptions) -> None:
         super().__init__(llm, chat_ctx=chat_ctx, tools=tools, conn_options=conn_options)
         self._step = step
+        self._llm = llm
         self._llm_position = llm.position
 
     async def _run(self) -> None:
+        if self._llm.think_seconds:
+            await asyncio.sleep(self._llm.think_seconds)
         calls = [FunctionToolCall(name=name, arguments=json.dumps(args), call_id=f"call_{self._llm_position}_{i}")
                  for i, (name, args) in enumerate(self._step.calls)]
         self._event_ch.send_nowait(ChatChunk(id=f"step-{self._llm_position}",

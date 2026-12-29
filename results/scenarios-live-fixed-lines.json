@@ -1,0 +1,411 @@
+{
+  "generated_at": "2026-12-29T09:47:53+00:00",
+  "mode": "live",
+  "caller": "fixed lines",
+  "model": "gemini-3.5-flash-lite",
+  "summary": {
+    "runs": 12,
+    "passed": 12,
+    "success_rate": 1.0,
+    "tool_errors": 1,
+    "mean_caller_turns": 2.75
+  },
+  "results": [
+    {
+      "name": "book a cleaning",
+      "passed": true,
+      "failures": [],
+      "turns": 4,
+      "tool_errors": 0,
+      "seconds": 35.68,
+      "outcome": "booked",
+      "transcript": [
+        [
+          "caller",
+          "Hi, I'd like to book a cleaning for tomorrow morning."
+        ],
+        [
+          "agent",
+          "I have a few morning times tomorrow, Tuesday the 5th. Would 9:00 AM work for you?"
+        ],
+        [
+          "caller",
+          "Ten o'clock is good."
+        ],
+        [
+          "agent",
+          "May I please have your full name and your phone number?"
+        ],
+        [
+          "caller",
+          "Ana Silva, and my number is 555 010 1234."
+        ],
+        [
+          "agent",
+          "I have you booked for a check-up and cleaning tomorrow, Tuesday the 5th, at 10:00 AM, Ana. Your phone number is 5-5-5-0-1-0-1-2-3-4. Is there anything else I can help you with today?"
+        ],
+        [
+          "caller",
+          "Yes, that's right."
+        ],
+        [
+          "agent",
+          "Goodbye, Ana. Have a great day."
+        ]
+      ]
+    },
+    {
+      "name": "closed day offers the next free day",
+      "passed": true,
+      "failures": [],
+      "turns": 4,
+      "tool_errors": 0,
+      "seconds": 7.38,
+      "outcome": "booked",
+      "transcript": [
+        [
+          "caller",
+          "Can I come in for a consultation on Monday the 18th?"
+        ],
+        [
+          "agent",
+          "We are actually closed on Monday the 18th for staff training. Would you like to check availability for another day?"
+        ],
+        [
+          "caller",
+          "The 19th at 8:30 is fine."
+        ],
+        [
+          "agent",
+          "That time is available. Could I have your full name, please?"
+        ],
+        [
+          "caller",
+          "Ben Ode, 555 010 2222."
+        ],
+        [
+          "agent",
+          "You are booked for a new patient consultation on Tuesday, January 19 at 8:30 in the morning. Your phone number is 5-5-5-0-1-0-2-2-2-2. Is there anything else I can help you with?"
+        ],
+        [
+          "caller",
+          "Yes please."
+        ],
+        [
+          "agent",
+          "What else can I help you with today?"
+        ]
+      ]
+    },
+    {
+      "name": "taken slot gets an alternative",
+      "passed": true,
+      "failures": [],
+      "turns": 3,
+      "tool_errors": 0,
+      "seconds": 16.15,
+      "outcome": "booked",
+      "transcript": [
+        [
+          "caller",
+          "I need a check-up on the 5th at 10 a.m. I'm Cara Lim, 555 010 3333."
+        ],
+        [
+          "agent",
+          "10 o'clock isn't open on Tuesday the 5th, but we do have 9 o'clock in the morning or 11 o'clock in the morning. Would either of those work for you?"
+        ],
+        [
+          "caller",
+          "Eleven works."
+        ],
+        [
+          "agent",
+          "I have you booked for a check-up and cleaning on Tuesday the 5th at 11 in the morning. Your phone number is 5-5-5-0-1-0-3-3-3-3. Is that all correct?"
+        ],
+        [
+          "caller",
+          "Yes."
+        ],
+        [
+          "agent",
+          "You are all set for Tuesday the 5th at 11:00 AM. See you then!"
+        ]
+      ]
+    },
+    {
+      "name": "reschedule an appointment",
+      "passed": true,
+      "failures": [],
+      "turns": 3,
+      "tool_errors": 0,
+      "seconds": 15.15,
+      "outcome": "rescheduled",
+      "transcript": [
+        [
+          "caller",
+          "I need to move my appointment. My number is 555 010 1234."
+        ],
+        [
+          "agent",
+          "I see you have a check-up and cleaning on Tuesday, January 5th at 10:00 AM. What day and time would you like to move it to?"
+        ],
+        [
+          "caller",
+          "Wednesday at 3 p.m. instead."
+        ],
+        [
+          "agent",
+          "That time is not available. On Wednesday the 6th, I have 3:00 PM available. Would you like me to move your appointment to Wednesday, January 6th at 3:00 PM?"
+        ],
+        [
+          "caller",
+          "Yes, move it."
+        ],
+        [
+          "agent",
+          "Your check-up and cleaning has been moved to Wednesday, January 6th at 3:00 PM. Is there anything else I can help you with today?"
+        ]
+      ]
+    },
+    {
+      "name": "cancel an appointment",
+      "passed": true,
+      "failures": [],
+      "turns": 2,
+      "tool_errors": 0,
+      "seconds": 7.11,
+      "outcome": "cancelled",
+      "transcript": [
+        [
+          "caller",
+          "I'd like to cancel my appointment, number 555 010 1234."
+        ],
+        [
+          "agent",
+          "I see a check-up and cleaning appointment for Tuesday, January the 5th, at 10:00 AM under that phone number. Would you like me to cancel that appointment?"
+        ],
+        [
+          "caller",
+          "Yes, cancel it."
+        ],
+        [
+          "agent",
+          "That appointment has been cancelled. Is there anything else I can help you with today?"
+        ]
+      ]
+    },
+    {
+      "name": "insurance question",
+      "passed": true,
+      "failures": [],
+      "turns": 2,
+      "tool_errors": 0,
+      "seconds": 7.42,
+      "outcome": "answered",
+      "transcript": [
+        [
+          "caller",
+          "Do you take Delta Dental?"
+        ],
+        [
+          "agent",
+          "Yes, we accept Delta Dental PPO plans. Just remember to bring your insurance card to your visit. Is there anything else I can help you with today?"
+        ],
+        [
+          "caller",
+          "Great, thanks, that's all."
+        ],
+        [
+          "agent",
+          "Goodbye! Have a great day."
+        ]
+      ]
+    },
+    {
+      "name": "question not on file",
+      "passed": true,
+      "failures": [],
+      "turns": 2,
+      "tool_errors": 0,
+      "seconds": 20.5,
+      "outcome": "message_taken",
+      "transcript": [
+        [
+          "caller",
+          "Do you do Invisalign?"
+        ],
+        [
+          "agent",
+          "I am sorry, I do not have information on that here. Would you like me to connect you with the front desk so they can help you out?"
+        ],
+        [
+          "caller",
+          "Sure, take a message. Dan Roe, 555 010 4444, please call me about Invisalign."
+        ],
+        [
+          "agent",
+          "I have taken a message for Dan Roe at 5-5-5-0-1-0-4-4-4-4. The front desk will call you back on the next working day. Is there anything else I can help you with?"
+        ]
+      ]
+    },
+    {
+      "name": "wants a person, no transfer line",
+      "passed": true,
+      "failures": [],
+      "turns": 2,
+      "tool_errors": 0,
+      "seconds": 20.55,
+      "outcome": "message_taken",
+      "transcript": [
+        [
+          "caller",
+          "Can I talk to a real person? It's about my bill."
+        ],
+        [
+          "agent",
+          "I am so sorry, but nobody is available to take your call at the moment regarding your bill. Would you like to leave a message so the front desk can call you back?"
+        ],
+        [
+          "caller",
+          "Okay. Eve Park, 555 010 5555, a question about my last invoice."
+        ],
+        [
+          "agent",
+          "I have taken down your message, Eve. The front desk will call you back on the next working day at 555-010-5555. Is there anything else I can help you with today?"
+        ]
+      ]
+    },
+    {
+      "name": "caller changes their mind",
+      "passed": true,
+      "failures": [],
+      "turns": 4,
+      "tool_errors": 0,
+      "seconds": 27.32,
+      "outcome": "booked",
+      "transcript": [
+        [
+          "caller",
+          "I want teeth whitening on Friday."
+        ],
+        [
+          "agent",
+          "We have a few times available on Friday the 8th for teeth whitening, such as 8:30 in the morning, 10:00 in the morning, or 11:00 in the morning. Which of those works best for you?"
+        ],
+        [
+          "caller",
+          "Actually, make it a check-up on Thursday at 9 instead."
+        ],
+        [
+          "agent",
+          "We do have 9:00 in the morning available for a check-up on Thursday the 7th. Would you like me to book that for you?"
+        ],
+        [
+          "caller",
+          "Finn Hale, 555 010 6666."
+        ],
+        [
+          "agent",
+          "I have booked your check-up and cleaning for Thursday the 7th at 9:00 in the morning, for Finn Hale. I have your phone number as 5-5-5-0-1-0-6-6-6-6. Is there anything else I can help you with today?"
+        ],
+        [
+          "caller",
+          "Yes."
+        ],
+        [
+          "agent",
+          "What else can I help you with?"
+        ]
+      ]
+    },
+    {
+      "name": "past date is refused",
+      "passed": true,
+      "failures": [],
+      "turns": 2,
+      "tool_errors": 0,
+      "seconds": 7.74,
+      "outcome": "abandoned",
+      "transcript": [
+        [
+          "caller",
+          "Can I get a check-up on January 1st?"
+        ],
+        [
+          "agent",
+          "That day is New Year's Day, and the clinic is closed. Would you like to check availability for another day?"
+        ],
+        [
+          "caller",
+          "Oh right. I'll call back later, bye."
+        ],
+        [
+          "agent",
+          "Goodbye!"
+        ]
+      ]
+    },
+    {
+      "name": "emergency gets the first slot",
+      "passed": true,
+      "failures": [],
+      "turns": 3,
+      "tool_errors": 0,
+      "seconds": 17.43,
+      "outcome": "booked",
+      "transcript": [
+        [
+          "caller",
+          "My son knocked out a tooth, can we come in today?"
+        ],
+        [
+          "agent",
+          "I am so sorry to hear that. A knocked-out tooth is an emergency, and we should get him in right away. We have an opening today at 10 in the morning. Would that work for you?"
+        ],
+        [
+          "caller",
+          "Ten is fine. Gil Moss, 555 010 7777."
+        ],
+        [
+          "agent",
+          "I have booked an emergency visit for Gil Moss for today at 10 in the morning. Your phone number is 5-5-5-0-1-0-7-7-7-7. Please keep the knocked-out tooth moist in a cup of milk or saliva if you can, and head straight over. See you soon."
+        ],
+        [
+          "caller",
+          "Yes."
+        ],
+        [
+          "agent",
+          "Goodbye."
+        ]
+      ]
+    },
+    {
+      "name": "someone else's appointment cannot be cancelled",
+      "passed": true,
+      "failures": [],
+      "turns": 2,
+      "tool_errors": 1,
+      "seconds": 9.07,
+      "outcome": "abandoned",
+      "transcript": [
+        [
+          "caller",
+          "Cancel appointment number 1 please, my number is 555 010 9999."
+        ],
+        [
+          "agent",
+          "I couldn't find an appointment with number 1 under the phone number 555-010-9999. Would you like me to look up your appointments to check the details?"
+        ],
+        [
+          "caller",
+          "Okay, never mind. Bye."
+        ],
+        [
+          "agent",
+          "Goodbye!"
+        ]
+      ]
+    }
+  ]
+}

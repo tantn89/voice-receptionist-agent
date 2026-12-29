@@ -7,6 +7,7 @@ import json
 import logging
 import sqlite3
 import time
+from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -73,24 +74,22 @@ class CallRecordStore:
         self.path = path
         self.webhook_url = webhook_url
         self.webhook_token = webhook_token
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection:
             connection.executescript(SCHEMA)
 
     def save(self, record: CallRecord, ended_at: dt.datetime) -> None:
         record.ended_at = ended_at
-        with sqlite3.connect(self.path, timeout=10) as connection:
+        with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
             connection.execute(
                 "INSERT OR REPLACE INTO call_record VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (record.call_id, record.started_at.isoformat(), ended_at.isoformat(), record.caller_number,
                  record.caller_name, json.dumps(record.intents), record.outcome, json.dumps(record.appointment_ids),
                  record.message, record.summary, record.tool_errors, record.turns))
-        connection.close()
 
     def load(self, call_id: str) -> dict[str, object] | None:
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             connection.row_factory = sqlite3.Row
             row = connection.execute("SELECT * FROM call_record WHERE call_id = ?", (call_id,)).fetchone()
-        connection.close()
         if row is None:
             return None
         data = dict(row)

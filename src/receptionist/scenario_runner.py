@@ -25,6 +25,7 @@ from receptionist.clinic_profile import DEFAULT_CLINIC
 from receptionist.fault_switch import FaultSwitch
 from receptionist.receptionist_prompt import build_instructions
 from receptionist.scripted_llm import ScriptedLLM, ScriptStep
+from receptionist.session_events import attach_session_logging
 from receptionist.settings import Settings
 from receptionist.voice_agent import Receptionist
 
@@ -69,10 +70,10 @@ def load_scenarios(path: Path = DEFAULT_SCENARIOS) -> list[Scenario]:
     return scenarios
 
 
-def scenario_settings(data_dir: Path, faults: FaultSwitch | None = None) -> Settings:
+def scenario_settings(data_dir: Path, faults: FaultSwitch | None = None, webhook_url: str | None = None) -> Settings:
     data_dir.mkdir(parents=True, exist_ok=True)
     return Settings(data_dir=data_dir, clinic_file=DEFAULT_CLINIC, stt_model="", tts_model="",
-                    llm_model="", fallback_llm_model=None, transfer_to=None, webhook_url=None, webhook_token=None,
+                    llm_model="", fallback_llm_model=None, transfer_to=None, webhook_url=webhook_url, webhook_token=None,
                     faults=faults or FaultSwitch())
 
 
@@ -106,9 +107,10 @@ def check(scenario: Scenario, calendar: AppointmentCalendar, outcome: str, inten
 
 
 async def run_scenario(scenario: Scenario, data_dir: Path, model: llm.LLM | None = None,
-                       caller_turn: CallerTurn | None = None, faults: FaultSwitch | None = None) -> ScenarioResult:
+                       caller_turn: CallerTurn | None = None, faults: FaultSwitch | None = None,
+                       webhook_url: str | None = None) -> ScenarioResult:
     """Run one call. With no model, play the scenario's script offline."""
-    settings = scenario_settings(data_dir, faults)
+    settings = scenario_settings(data_dir, faults, webhook_url)
     services = open_call(settings, f"scenario-{scenario.name.replace(' ', '-')}", None, clock=lambda: SCENARIO_NOW)
     _seed(services.tools.calendar, scenario.booked_before)
     agent_llm = model or ScriptedLLM(scenario.script)
@@ -116,6 +118,7 @@ async def run_scenario(scenario: Scenario, data_dir: Path, model: llm.LLM | None
     started = time.monotonic()
     with fake_job_context():
         async with AgentSession(llm=agent_llm, max_tool_steps=4) as session:
+            attach_session_logging(session, services.turn_log, services.tools.record)
             await session.start(Receptionist(services, build_instructions(services.tools.clinic, SCENARIO_NOW)))
             lines = iter(scenario.caller)
             for _ in range(MAX_CALLER_TURNS):
@@ -123,7 +126,6 @@ async def run_scenario(scenario: Scenario, data_dir: Path, model: llm.LLM | None
                 if line is None:
                     break
                 transcript.append(("caller", line))
-                services.tools.record.turns += 1
                 result = await session.run(user_input=line)
                 said = " ".join(e.item.text_content or "" for e in result.events
                                 if e.type == "message" and e.item.role == "assistant")
