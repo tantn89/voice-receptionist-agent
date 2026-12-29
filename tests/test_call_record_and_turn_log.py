@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from pathlib import Path
 
 import httpx
@@ -40,6 +41,20 @@ def test_webhook_is_retried_then_gives_up_without_raising(tmp_path: Path) -> Non
 def test_phone_numbers_are_masked_but_dates_are_not() -> None:
     assert mask_phone("call me on +1 (555) 010-1234 please") == "call me on ***234 please"
     assert mask_phone("book 2027-01-05 at 10:00") == "book 2027-01-05 at 10:00"
+    assert mask_phone("local 555-0101") == "local ***101"
+    assert mask_phone("2027-01-05 555 010 1234") == "2027-01-05 ***234"
+    assert mask_phone("at 2027-01-05T10:00:00-05:00") == "at 2027-01-05T10:00:00-05:00"
+
+
+def test_tool_arguments_are_masked_in_the_log(tmp_path: Path) -> None:
+    path = tmp_path / "turns.jsonl"
+    log = TurnLog(path, "c")
+    log.event("tool_call", tool="book_appointment", args={"phone": "5550103333", "date": "2027-01-05", "time": "10:00"})
+    log.event("tool_call", tool="take_message", args={"phone": "555 0101", "message": "call me on 555 010 9999"})
+    text = path.read_text(encoding="utf-8")
+    assert re.search(r"\d{7,}", re.sub(r"\d{4}-\d{2}-\d{2}", "", text)) is None
+    event = read_call(path, "c")[0]
+    assert event["args"] == {"phone": "***333", "date": "2027-01-05", "time": "10:00"}
 
 
 def test_turn_log_reads_back_one_call_in_order(tmp_path: Path) -> None:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -48,7 +51,7 @@ async def test_a_refusal_reaches_the_model_as_a_tool_error(tools: ReceptionistTo
 
 async def test_a_stalled_tool_times_out_and_changes_nothing(tools: ReceptionistTools, tmp_path: Path) -> None:
     llm = ScriptedLLM([ScriptStep(calls=[("book_appointment", BOOK)]), ScriptStep(say="Sorry, let me take a message.")])
-    stalled = services(tools, tmp_path, faults=FaultSwitch(frozenset({"tool_timeout"}), stall_seconds=5), tool_timeout=0.2)
+    stalled = services(tools, tmp_path, faults=FaultSwitch(frozenset({"tool_timeout"}), stall_seconds=0.6), tool_timeout=0.2)
     async with llm, AgentSession(llm=llm) as session:
         await session.start(Receptionist(stalled, instructions="test"))
         result = await session.run(user_input="Book it")
@@ -58,6 +61,25 @@ async def test_a_stalled_tool_times_out_and_changes_nothing(tools: ReceptionistT
     assert tools.calendar.upcoming_for("5550101234", tools.clock()) == []
     events = read_call(tmp_path / "turns.jsonl", "call-1")
     assert [e["kind"] for e in events] == ["tool_call", "fault", "tool_result"] and events[-1]["ok"] is False
+
+
+async def test_a_write_stuck_behind_a_lock_never_commits_after_the_timeout(tools: ReceptionistTools, tmp_path: Path) -> None:
+    """Another connection holds the write lock longer than the tool's budget. The caller is told
+    nothing changed, and once the lock is released no booking appears behind their back."""
+    llm = ScriptedLLM([ScriptStep(calls=[("book_appointment", BOOK)]), ScriptStep(say="Sorry, let me take a message.")])
+    holder = sqlite3.connect(tools.calendar.path, isolation_level=None, check_same_thread=False)
+    holder.execute("BEGIN IMMEDIATE")
+    release = threading.Timer(1.0, lambda: (holder.execute("COMMIT"), holder.close()))
+    release.start()
+    async with llm, AgentSession(llm=llm) as session:
+        await session.start(Receptionist(services(tools, tmp_path, tool_timeout=0.3), instructions="test"))
+        result = await session.run(user_input="Book it")
+        result.expect.next_event().is_function_call(name="book_appointment")
+        result.expect.next_event().is_function_call_output(is_error=True)
+    assert TIMEOUT_REPLY in llm.seen[-1]
+    release.join()
+    await asyncio.sleep(0.5)
+    assert tools.calendar.all_booked() == [] and tools.record.outcome == "abandoned"
 
 
 async def test_no_transfer_path_means_offer_a_message(tools: ReceptionistTools, tmp_path: Path) -> None:

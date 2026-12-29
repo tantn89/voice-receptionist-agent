@@ -3,7 +3,7 @@
 1. Runs the 12 scripted front-desk calls against the real agent, tools and calendar.
 2. Prints one call as a timeline from the turn log.
 3. Plants two faults and prints how each looks in the log:
-   - the calendar stalls (the tool times out, nothing is booked, the caller is offered a message);
+   - the calendar stalls (the tool times out, nothing is booked, the agent takes a message);
    - the CRM webhook is down (the call record is still saved; three attempts are logged).
 
     uv run python scripts/demo.py
@@ -19,9 +19,25 @@ from pathlib import Path
 from receptionist.call_record import CallRecordStore
 from receptionist.call_timeline import timeline
 from receptionist.fault_switch import FaultSwitch
-from receptionist.scenario_runner import load_scenarios, run_scenario
+from receptionist.scenario_runner import Scenario, load_scenarios, run_scenario
+from receptionist.scripted_llm import ScriptStep
 
 DEMO_DIR = Path("data") / "demo"
+
+# The stand-in model plays a receptionist that handles the stall honestly: it says nothing was
+# booked and takes a message. The check is that the calendar stays empty and a message is saved.
+STALLED_CALENDAR = Scenario(
+    name="calendar stalls",
+    goal="Book a cleaning; if the system is down, leave a message.",
+    caller=["I'd like a cleaning tomorrow morning.", "Okay. Ana Silva, 555 010 1234, please call me to book."],
+    expect={"outcome": "message_taken", "bookings": []},
+    script=[ScriptStep(calls=[("check_availability", {"service": "checkup", "date": "2027-01-05"})]),
+            ScriptStep(say="Sorry, our booking system isn't answering and nothing was booked. "
+                           "Can I take a message so the front desk calls you back?"),
+            ScriptStep(calls=[("take_message", {"caller_name": "Ana Silva", "phone": "5550101234",
+                                                "message": "Wants a cleaning tomorrow morning; booking system was down."})]),
+            ScriptStep(say="Done. They'll call you back on the next working day.")],
+)
 
 
 async def main() -> int:
@@ -37,28 +53,27 @@ async def main() -> int:
     print(f"  {len(scenarios) - failed}/{len(scenarios)} passed")
 
     print("\n== 2. One call as a timeline ==")
-    sample = DEMO_DIR / "calls" / "taken-slot-gets-an-alternative"
-    for line in timeline(sample / "turns.jsonl", "scenario-taken-slot-gets-an-alternative"):
+    sample = await run_scenario(scenarios["taken slot gets an alternative"], DEMO_DIR / "timeline")
+    for line in timeline(DEMO_DIR / "timeline" / "turns.jsonl", sample.call_id):
         print("  " + line)
 
     print("\n== 3a. Planted fault: the calendar stalls ==")
     stalled_dir = DEMO_DIR / "fault-tool-timeout"
-    stalled = await run_scenario(scenarios["book a cleaning"], stalled_dir, faults=FaultSwitch(frozenset({"tool_timeout"})))
-    for line in timeline(stalled_dir / "turns.jsonl", "scenario-book-a-cleaning"):
+    stalled = await run_scenario(STALLED_CALENDAR, stalled_dir, faults=FaultSwitch(frozenset({"tool_timeout"})))
+    for line in timeline(stalled_dir / "turns.jsonl", stalled.call_id):
         print("  " + line)
-    print(f"  -> outcome={stalled.outcome}, tool errors={stalled.tool_errors}; the scenario fails as it should: "
-          f"{stalled.failures[0] if stalled.failures else 'no failure?'}")
+    print(f"  -> outcome={stalled.outcome}, tool errors={stalled.tool_errors}, nothing booked: {stalled.passed}")
 
     print("\n== 3b. Planted fault: the CRM webhook is down ==")
     down_dir = DEMO_DIR / "fault-webhook-down"
     down = await run_scenario(scenarios["insurance question"], down_dir, faults=FaultSwitch(frozenset({"webhook_down"})),
                               webhook_url="https://crm.example.invalid/calls")
-    for line in timeline(down_dir / "turns.jsonl", "scenario-insurance-question")[-3:]:
+    for line in timeline(down_dir / "turns.jsonl", down.call_id)[-3:]:
         print("  " + line)
-    saved = CallRecordStore(down_dir / "calls.sqlite").load("scenario-insurance-question")
+    saved = CallRecordStore(down_dir / "calls.sqlite").load(down.call_id)
     print(f"  -> the call record is still in SQLite: outcome={saved['outcome'] if saved else None}")
 
-    healthy = failed == 0 and not stalled.passed and stalled.tool_errors >= 1 and down.passed and saved is not None
+    healthy = failed == 0 and stalled.passed and stalled.tool_errors >= 1 and down.passed and saved is not None
     print("\nDemo " + ("OK" if healthy else "FAILED"))
     return 0 if healthy else 1
 

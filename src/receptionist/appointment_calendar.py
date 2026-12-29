@@ -1,7 +1,8 @@
 """The clinic's appointment book in SQLite: free slots, booking, moving and cancelling.
 
 Every write runs in its own BEGIN IMMEDIATE transaction and re-checks the slot inside it, so two
-calls racing for the same slot cannot both get it.
+calls racing for the same slot cannot both get it. Lock waits and commits respect the tool
+call's deadline (see tool_deadline).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from receptionist.clinic_profile import ClinicProfile
+from receptionist.tool_deadline import DeadlineExceeded, checkpoint, lock_wait_seconds
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS appointment (
@@ -67,7 +69,7 @@ class AppointmentCalendar:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        connection = sqlite3.connect(self.path, timeout=lock_wait_seconds(), isolation_level=None)
         connection.row_factory = sqlite3.Row
         try:
             yield connection
@@ -77,9 +79,15 @@ class AppointmentCalendar:
     @contextmanager
     def _write(self) -> Iterator[sqlite3.Connection]:
         with self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as error:  # the write lock stayed taken past the deadline
+                if "locked" in str(error) or "busy" in str(error):
+                    raise DeadlineExceeded from error
+                raise
             try:
                 yield connection
+                checkpoint()  # past the tool's deadline: roll back rather than commit behind the caller's back
                 connection.execute("COMMIT")
             except BaseException:
                 connection.execute("ROLLBACK")
@@ -115,7 +123,9 @@ class AppointmentCalendar:
 
     def free_slots(self, service: str, day: dt.date, now: dt.datetime) -> list[dt.datetime]:
         with self._connect() as connection:
-            return self._free(connection, service, day, now)
+            slots = self._free(connection, service, day, now)
+        checkpoint()
+        return slots
 
     def next_free_slots(self, service: str, after: dt.date, now: dt.datetime, limit: int = 3) -> list[dt.datetime]:
         """The first free slots on or after a day, for offering alternatives."""

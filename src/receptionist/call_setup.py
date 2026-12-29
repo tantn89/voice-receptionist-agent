@@ -62,6 +62,10 @@ async def finish_call(settings: Settings, services: CallServices, clock: Callabl
         if settings.faults.webhook_down:  # planted fault: the CRM answers 503 to every attempt
             services.turn_log.event("fault", fault="webhook_down")
             client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(503)))
-        delivered = await asyncio.to_thread(store.post_webhook, record, 3, client)
+        try:
+            delivered = await asyncio.to_thread(store.post_webhook, record, 3, client)
+        finally:
+            if client is not None:
+                client.close()
         services.turn_log.event("tool_result", tool="crm_webhook", ok=delivered)
-    log.info("call %s saved: %s", record.call_id, record.summary)
+    log.info("call %s saved: %s", record.call_id, mask_phone(record.summary))

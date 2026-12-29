@@ -15,6 +15,9 @@ import httpx
 
 log = logging.getLogger(__name__)
 
+# Worst case 3 attempts x 2 s + 1.5 s of backoff = 7.5 s, inside LiveKit's 10-second shutdown budget.
+WEBHOOK_TIMEOUT_SECONDS = 2.0
+
 INTENTS = ("book", "reschedule", "cancel", "question", "message", "transfer", "other")
 OUTCOMES = ("booked", "rescheduled", "cancelled", "answered", "message_taken", "transferred", "abandoned", "failed")
 
@@ -104,7 +107,7 @@ class CallRecordStore:
             return False
         headers = {"Authorization": f"Bearer {self.webhook_token}"} if self.webhook_token else {}
         owned = client is None
-        client = client or httpx.Client(timeout=5)
+        client = client or httpx.Client(timeout=WEBHOOK_TIMEOUT_SECONDS)
         try:
             for attempt in range(1, attempts + 1):
                 try:

@@ -27,19 +27,44 @@ KINDS = (
     "fault",                  # a planted fault fired (demo only)
     "error",
 )
-_DIGITS = re.compile(r"\+?\d[\d\s().-]{6,}\d")
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DIGITS = re.compile(r"\+?\d[\d\s().-]{5,}\d")
+# Dates, times and ISO timestamps are shielded before masking, so "2027-01-05 555 010 1234" keeps
+# its date and loses the number.
+_DATE_OR_TIME = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[+-]\d{2}:\d{2}|Z)?)?|\b\d{1,2}:\d{2}\b")
+PHONE_KEYS = frozenset({"phone", "caller", "caller_number", "number"})
+MIN_PHONE_DIGITS = 7  # the tools accept 7-digit local numbers
+
+
+def _last_three(text: str) -> str:
+    digits = re.sub(r"\D", "", text)
+    return "***" + digits[-3:] if digits else text
 
 
 def mask_phone(text: str) -> str:
     """Keep only the last 3 digits of anything that looks like a phone number."""
+    shielded: list[str] = []
+
+    def _shield(match: re.Match[str]) -> str:
+        shielded.append(match.group())
+        return f"\x00{len(shielded) - 1}\x00"
+
     def _mask(match: re.Match[str]) -> str:
         found = match.group()
-        digits = re.sub(r"\D", "", found)
-        if len(digits) < 9 or _DATE.match(found):  # dates and short numbers are not phone numbers
-            return found
-        return "***" + digits[-3:]
-    return _DIGITS.sub(_mask, text)
+        return _last_three(found) if len(re.sub(r"\D", "", found)) >= MIN_PHONE_DIGITS else found
+
+    masked = _DIGITS.sub(_mask, _DATE_OR_TIME.sub(_shield, text))
+    return re.sub(r"\x00(\d+)\x00", lambda m: shielded[int(m.group(1))], masked)
+
+
+def scrub(value: Any, key: str | None = None) -> Any:
+    """Mask phone numbers anywhere in a log value: nested dicts and lists, and whole values under phone keys."""
+    if isinstance(value, dict):
+        return {k: scrub(v, k) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [scrub(v, key) for v in value]
+    if isinstance(value, str):
+        return _last_three(value) if key in PHONE_KEYS and value != "unknown" else mask_phone(value)
+    return value
 
 
 class TurnLog:
@@ -55,8 +80,7 @@ class TurnLog:
             raise ValueError(f"unknown event kind {kind!r}")
         row = {"call_id": self.call_id, "t_ms": round((time.monotonic() - self._start) * 1000),
                "at": dt.datetime.now(dt.UTC).isoformat(timespec="milliseconds"), "kind": kind}
-        for key, value in fields.items():
-            row[key] = mask_phone(value) if isinstance(value, str) else value
+        row.update(scrub(fields))
         line = json.dumps(row, ensure_ascii=False)
         with self._lock, self.path.open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")

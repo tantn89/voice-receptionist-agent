@@ -12,7 +12,9 @@ CALLER_INSTRUCTIONS = """You are a person phoning a dental clinic. Your goal: {g
 Speak like a caller on the phone: one short sentence or two, casual, no lists.
 Give your name and phone number only when asked or when it is natural.
 If the receptionist asks you to confirm details that are right, say yes.
-When your goal is done, or clearly cannot be done, say goodbye and add {done} at the end."""
+Answer only what the receptionist just said; do not answer questions it has not asked yet.
+Say goodbye only after the receptionist has confirmed your goal is done (booked, moved, cancelled,
+message taken, question answered), or it clearly cannot be done. Then add {done} at the end."""
 
 
 async def _complete(model: llm.LLM, chat: llm.ChatContext) -> str:

@@ -37,23 +37,44 @@ class ReceptionistTools:
 
     # ---- parsing -------------------------------------------------------------------------
     def _service(self, service: str) -> str:
+        """Match a visit key, or the caller's words ("a cleaning", "teeth whitening") by whole words."""
         key = service.strip().lower()
         if key in self.clinic.services:
             return key
-        for item in self.clinic.services.values():
-            if key and (key in item.name or item.name in key):
-                return item.key
+        words = {w for w in re.findall(r"[a-z]+", key) if len(w) >= 4}
+        scored = [(len(words & set(re.findall(r"[a-z]+", f"{item.key} {item.name}"))), item.key)
+                  for item in self.clinic.services.values()]
+        best = max(scored, default=(0, ""))
+        if best[0] and [score for score, _ in scored].count(best[0]) == 1:
+            return best[1]
         names = ", ".join(s.name for s in self.clinic.services.values())
         raise ToolRefusal(f"we book these visits by phone: {names}")
+
+    @staticmethod
+    def _text(value: str, field: str, limit: int) -> str:
+        """Free text from the model, trimmed and capped before it is stored or sent to the CRM."""
+        text = " ".join(value.split())
+        if len(text) > limit:
+            raise ToolRefusal(f"the {field} is too long; keep it under {limit} characters")
+        return text
+
+    @staticmethod
+    def _appointment_id(value: object) -> int:
+        try:
+            return int(str(value).strip())
+        except ValueError:
+            raise ToolRefusal("I need the appointment number that find_appointments gave") from None
 
     def _day(self, date: str) -> dt.date:
         try:
             day = dt.date.fromisoformat(date.strip())
         except ValueError:
-            raise ToolRefusal(f"the date {date!r} is not in YYYY-MM-DD form") from None
+            raise ToolRefusal("the date is not in YYYY-MM-DD form") from None
         today = self.clock().astimezone(self.clinic.timezone).date()
         if day < today:
-            raise ToolRefusal(f"{day:%A %B %d} is in the past; today is {today:%A %B %d}")
+            raise ToolRefusal(f"{day:%A %B} {day.day} is in the past; today is {today:%A %B} {today.day}")
+        if day > today + dt.timedelta(days=self.clinic.booking_horizon_days):
+            raise ToolRefusal(f"we book at most {self.clinic.booking_horizon_days} days ahead")
         return day
 
     def _start(self, date: str, time: str) -> dt.datetime:
@@ -61,7 +82,7 @@ class ReceptionistTools:
         try:
             clock = dt.time.fromisoformat(time.strip())
         except ValueError:
-            raise ToolRefusal(f"the time {time!r} is not in 24-hour HH:MM form") from None
+            raise ToolRefusal("the time is not in 24-hour HH:MM form") from None
         return dt.datetime.combine(day, clock, self.clinic.timezone)
 
     @staticmethod
@@ -80,14 +101,37 @@ class ReceptionistTools:
                 f"on {self._when(appointment.starts_at)}")
 
     # ---- actions -------------------------------------------------------------------------
-    def check_availability(self, service: str, date: str) -> str:
+    def _spans(self, slots: list[dt.datetime]) -> str:
+        """Free start times as ranges ("8:30 AM to 11:00 AM, 1:00 PM to 6:00 PM"), never a truncated list,
+        so the model cannot mistake an unlisted time for a taken one."""
+        step = dt.timedelta(minutes=self.clinic.slot_minutes)
+        spans: list[list[dt.datetime]] = []
+        for slot in slots:
+            if spans and slot - spans[-1][1] == step:
+                spans[-1][1] = slot
+            else:
+                spans.append([slot, slot])
+
+        def clock(moment: dt.datetime) -> str:
+            return f"{moment:%I:%M %p}".lstrip("0")
+
+        return ", ".join(clock(a) if a == b else f"{clock(a)} to {clock(b)}" for a, b in spans)
+
+    def check_availability(self, service: str, date: str, time: str = "") -> str:
         key, day = self._service(service), self._day(date)
         now = self.clock()
         slots = self.calendar.free_slots(key, day, now)
-        if slots:
-            shown = ", ".join(f"{s:%I:%M %p}".lstrip("0") for s in slots[:6])
-            more = f" and {len(slots) - 6} more" if len(slots) > 6 else ""
-            return f"Free times for a {self.clinic.services[key].name} on {day:%A %B} {day.day}: {shown}{more}."
+        name = self.clinic.services[key].name
+        if time.strip():
+            wanted = self._start(date, time)
+            if wanted in slots:
+                return f"{self._when(wanted)} is free for a {name}."
+            if slots:
+                return (f"{self._when(wanted)} is not free for a {name}. Free start times that day: "
+                        f"{self._spans(slots)} (every {self.clinic.slot_minutes} minutes).")
+        elif slots:
+            return (f"Free start times for a {name} on {day:%A %B} {day.day}: {self._spans(slots)} "
+                    f"(every {self.clinic.slot_minutes} minutes).")
         nearest = self.calendar.next_free_slots(key, day + dt.timedelta(days=1), now)
         why = self.clinic.closed_dates.get(day) or ("closed" if self.clinic.opening_hours(day) is None else "fully booked")
         if not nearest:
@@ -97,6 +141,7 @@ class ReceptionistTools:
     def book_appointment(self, service: str, date: str, time: str, patient_name: str, phone: str) -> str:
         self.record.note_intent("book")
         key, start, number = self._service(service), self._start(date, time), self._phone(phone)
+        patient_name = self._text(patient_name, "name", 80)
         try:
             appointment = self.calendar.book(key, start, patient_name, number, self.clock(), self.record.call_id)
         except BookingError as error:
@@ -117,7 +162,7 @@ class ReceptionistTools:
         self.record.note_intent("reschedule")
         start, number = self._start(date, time), self._phone(phone)
         try:
-            appointment = self.calendar.reschedule(int(appointment_id), number, start, self.clock())
+            appointment = self.calendar.reschedule(self._appointment_id(appointment_id), number, start, self.clock())
         except BookingError as error:
             raise ToolRefusal(str(error)) from None
         if appointment.appointment_id not in self.record.appointment_ids:
@@ -128,7 +173,7 @@ class ReceptionistTools:
     def cancel_appointment(self, appointment_id: int, phone: str) -> str:
         self.record.note_intent("cancel")
         try:
-            appointment = self.calendar.cancel(int(appointment_id), self._phone(phone))
+            appointment = self.calendar.cancel(self._appointment_id(appointment_id), self._phone(phone))
         except BookingError as error:
             raise ToolRefusal(str(error)) from None
         if appointment.appointment_id not in self.record.appointment_ids:
@@ -138,16 +183,17 @@ class ReceptionistTools:
 
     def take_message(self, caller_name: str, phone: str, message: str) -> str:
         self.record.note_intent("message")
-        if not message.strip():
+        message, caller_name = self._text(message, "message", 500), self._text(caller_name, "name", 80)
+        if not message:
             raise ToolRefusal("the message is empty")
-        self.record.caller_name = caller_name.strip() or self.record.caller_name
-        self.record.message = f"{message.strip()} (call back: {self._phone(phone)})"
+        self.record.caller_name = caller_name or self.record.caller_name
+        self.record.message = f"{message} (call back: {self._phone(phone)})"
         self.record.set_outcome("message_taken")
         return f"Message saved for {self.clinic.phone_for_humans}; they will call back on the next working day."
 
     def transfer_to_human(self, reason: str) -> str:
         self.record.note_intent("transfer")
-        self.transfers.append(TransferRequest(reason.strip() or "caller asked"))
+        self.transfers.append(TransferRequest(self._text(reason, "reason", 120) or "caller asked"))
         self.record.set_outcome("transferred")
         return f"Transferring the caller to {self.clinic.phone_for_humans}."
 

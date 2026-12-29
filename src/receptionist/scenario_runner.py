@@ -8,9 +8,11 @@ the calendar and the call record end up as expected; the wording is never checke
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import time
 import tomllib
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +52,7 @@ class Scenario:
 @dataclass
 class ScenarioResult:
     name: str
+    call_id: str
     passed: bool
     failures: list[str]
     turns: int
@@ -108,10 +111,11 @@ def check(scenario: Scenario, calendar: AppointmentCalendar, outcome: str, inten
 
 async def run_scenario(scenario: Scenario, data_dir: Path, model: llm.LLM | None = None,
                        caller_turn: CallerTurn | None = None, faults: FaultSwitch | None = None,
-                       webhook_url: str | None = None) -> ScenarioResult:
+                       webhook_url: str | None = None, turn_pause: float = 0.0) -> ScenarioResult:
     """Run one call. With no model, play the scenario's script offline."""
     settings = scenario_settings(data_dir, faults, webhook_url)
-    services = open_call(settings, f"scenario-{scenario.name.replace(' ', '-')}", None, clock=lambda: SCENARIO_NOW)
+    call_id = f"scenario-{scenario.name.replace(' ', '-')}-{uuid.uuid4().hex[:6]}"
+    services = open_call(settings, call_id, None, clock=lambda: SCENARIO_NOW)
     _seed(services.tools.calendar, scenario.booked_before)
     agent_llm = model or ScriptedLLM(scenario.script)
     transcript: list[tuple[str, str]] = []
@@ -130,10 +134,12 @@ async def run_scenario(scenario: Scenario, data_dir: Path, model: llm.LLM | None
                 said = " ".join(e.item.text_content or "" for e in result.events
                                 if e.type == "message" and e.item.role == "assistant")
                 transcript.append(("agent", said.strip()))
+                if turn_pause:  # keeps a free-tier model under its requests-per-minute limit
+                    await asyncio.sleep(turn_pause)
     await finish_call(settings, services, clock=lambda: SCENARIO_NOW)
     record = services.tools.record
     failures = check(scenario, services.tools.calendar, record.outcome, record.intents)
     if isinstance(agent_llm, ScriptedLLM) and agent_llm.position != len(agent_llm.steps):
         failures.append(f"script used {agent_llm.position} of {len(agent_llm.steps)} steps")
-    return ScenarioResult(scenario.name, not failures, failures, record.turns, record.tool_errors,
+    return ScenarioResult(scenario.name, call_id, not failures, failures, record.turns, record.tool_errors,
                           round(time.monotonic() - started, 2), record.outcome, transcript)

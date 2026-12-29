@@ -12,6 +12,7 @@ dist/
 *.env
 *-sa.json
 credentials*.json
+!.env.example
 
 # Runtime state and local output; committed results live in results/
 state/
@@ -24,3 +25,6 @@ plans/
 
 # Local call data (calendar, call records, turn logs)
 data/
+
+# Local agent and editor state
+.claude/

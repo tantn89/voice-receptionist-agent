@@ -20,11 +20,13 @@ from livekit.agents.llm import ChatContext, ChatMessage, ToolError
 
 from receptionist.fault_switch import FaultSwitch
 from receptionist.receptionist_tools import ReceptionistTools, ToolRefusal
+from receptionist.tool_deadline import DeadlineExceeded, tool_deadline
 from receptionist.turn_log import TurnLog
 
-# Longer than SQLite's own 5-second lock wait, so a stuck write fails inside the thread first
-# and never completes after the caller was told it failed.
+# Each tool call's budget. The calendar enforces it itself (see tool_deadline), so a write either
+# commits inside the budget and is reported, or is rolled back.
 TOOL_TIMEOUT_SECONDS = 8.0
+TRANSFER_TIMEOUT_SECONDS = 15.0
 TIMEOUT_REPLY = ("The booking system did not answer in time. Apologise, say nothing was changed, "
                  "and offer to take a message so the front desk can call back.")
 CRASH_REPLY = "Something went wrong on our side. Apologise and offer to take a message."
@@ -52,6 +54,7 @@ class Receptionist(Agent):
         super().__init__(instructions=instructions, tools=end_call.tools)
         self.services = services
         self.greeting = greeting
+        self._one_tool_at_a_time = asyncio.Lock()  # tools update the shared call record
 
     async def on_enter(self) -> None:
         if self.greeting:
@@ -69,33 +72,31 @@ class Receptionist(Agent):
         self.services.turn_log.event("tool_call", tool="end_call", args={})
 
     async def _run(self, name: str, method: Callable[..., str], **args: Any) -> str:
+        """Run one tool in a worker thread under its deadline; one tool at a time per call."""
         services, log = self.services, self.services.turn_log
-        log.event("tool_call", tool=name, args=args)
-        started = time.monotonic()
-        try:
-            delay = services.faults.tool_delay(name)
-            if delay:
-                log.event("fault", fault="tool_timeout", tool=name, delay_s=delay)
-                await asyncio.sleep(delay)  # inside the timeout, so it is cancelled cleanly
-            result = await asyncio.to_thread(method, **args)
-        except ToolRefusal as refusal:
-            services.tools.record.tool_errors += 1
-            log.event("tool_result", tool=name, ok=False, refused=str(refusal), ms=_ms(started))
-            raise ToolError(str(refusal)) from None
-        except Exception as error:
-            services.tools.record.tool_errors += 1
-            log.event("error", tool=name, error=f"{type(error).__name__}: {error}", ms=_ms(started))
-            raise ToolError(CRASH_REPLY) from None
-        log.event("tool_result", tool=name, ok=True, result=result, ms=_ms(started))
-        return result
-
-    async def _run_with_timeout(self, name: str, method: Callable[..., str], **args: Any) -> str:
-        try:
-            return await asyncio.wait_for(self._run(name, method, **args), self.services.tool_timeout)
-        except TimeoutError:
-            self.services.tools.record.tool_errors += 1
-            self.services.turn_log.event("tool_result", tool=name, ok=False, timeout_s=self.services.tool_timeout)
-            raise ToolError(TIMEOUT_REPLY) from None
+        async with self._one_tool_at_a_time:
+            log.event("tool_call", tool=name, args=args)
+            stall = services.faults.tool_delay(name)
+            if stall:
+                log.event("fault", fault="tool_timeout", tool=name, stall_s=stall)
+            started = time.monotonic()
+            try:
+                with tool_deadline(services.tool_timeout, stall):
+                    result = await asyncio.to_thread(method, **args)
+            except DeadlineExceeded:
+                services.tools.record.tool_errors += 1
+                log.event("tool_result", tool=name, ok=False, timeout_s=services.tool_timeout, ms=_ms(started))
+                raise ToolError(TIMEOUT_REPLY) from None
+            except ToolRefusal as refusal:
+                services.tools.record.tool_errors += 1
+                log.event("tool_result", tool=name, ok=False, refused=str(refusal), ms=_ms(started))
+                raise ToolError(str(refusal)) from None
+            except Exception as error:
+                services.tools.record.tool_errors += 1
+                log.event("error", tool=name, error=f"{type(error).__name__}: {error}", ms=_ms(started))
+                raise ToolError(CRASH_REPLY) from None
+            log.event("tool_result", tool=name, ok=True, result=result, ms=_ms(started))
+            return result
 
     @function_tool()
     async def lookup_clinic_info(self, context: RunContext, topic: str) -> str:
@@ -105,18 +106,20 @@ class Receptionist(Agent):
         Args:
             topic: A few words naming what the caller asked about.
         """
-        return await self._run_with_timeout("lookup_clinic_info", self.services.tools.lookup_clinic_info, topic=topic)
+        return await self._run("lookup_clinic_info", self.services.tools.lookup_clinic_info, topic=topic)
 
     @function_tool()
-    async def check_availability(self, context: RunContext, service: str, date: str) -> str:
-        """List free appointment times for a visit type on one day, or the nearest free times.
+    async def check_availability(self, context: RunContext, service: str, date: str, time: str = "") -> str:
+        """Check free appointment times for a visit type on one day. Give a time to ask about one
+        exact start time; leave it empty to get every free start time that day.
 
         Args:
             service: Visit key: checkup, consultation, whitening or emergency.
             date: Day as YYYY-MM-DD in the clinic's time zone.
+            time: Optional start time as 24-hour HH:MM, when the caller asked for a specific time.
         """
-        return await self._run_with_timeout("check_availability", self.services.tools.check_availability,
-                                            service=service, date=date)
+        return await self._run("check_availability", self.services.tools.check_availability,
+                                            service=service, date=date, time=time)
 
     @function_tool()
     async def book_appointment(self, context: RunContext, service: str, date: str, time: str,
@@ -131,7 +134,7 @@ class Receptionist(Agent):
             phone: The caller's phone number with area code.
         """
         context.disallow_interruptions()
-        return await self._run_with_timeout("book_appointment", self.services.tools.book_appointment, service=service,
+        return await self._run("book_appointment", self.services.tools.book_appointment, service=service,
                                             date=date, time=time, patient_name=patient_name, phone=phone)
 
     @function_tool()
@@ -141,7 +144,7 @@ class Receptionist(Agent):
         Args:
             phone: The phone number the appointments were booked under.
         """
-        return await self._run_with_timeout("find_appointments", self.services.tools.find_appointments, phone=phone)
+        return await self._run("find_appointments", self.services.tools.find_appointments, phone=phone)
 
     @function_tool()
     async def reschedule_appointment(self, context: RunContext, appointment_id: int, phone: str, date: str,
@@ -155,7 +158,7 @@ class Receptionist(Agent):
             time: New start time as 24-hour HH:MM.
         """
         context.disallow_interruptions()
-        return await self._run_with_timeout("reschedule_appointment", self.services.tools.reschedule_appointment,
+        return await self._run("reschedule_appointment", self.services.tools.reschedule_appointment,
                                             appointment_id=appointment_id, phone=phone, date=date, time=time)
 
     @function_tool()
@@ -167,7 +170,7 @@ class Receptionist(Agent):
             phone: The phone number the appointment is booked under.
         """
         context.disallow_interruptions()
-        return await self._run_with_timeout("cancel_appointment", self.services.tools.cancel_appointment,
+        return await self._run("cancel_appointment", self.services.tools.cancel_appointment,
                                             appointment_id=appointment_id, phone=phone)
 
     @function_tool()
@@ -179,7 +182,7 @@ class Receptionist(Agent):
             phone: The number to call back, with area code.
             message: What the caller wants, in one or two sentences.
         """
-        return await self._run_with_timeout("take_message", self.services.tools.take_message,
+        return await self._run("take_message", self.services.tools.take_message,
                                             caller_name=caller_name, phone=phone, message=message)
 
     @function_tool()
@@ -189,13 +192,20 @@ class Receptionist(Agent):
         Args:
             reason: Why, in a few words (asked for a person, billing, complaint, upset, not understood).
         """
-        if self.services.transfer is None:
-            self.services.turn_log.event("tool_result", tool="transfer_to_human", ok=False, refused="no transfer path")
+        log = self.services.turn_log
+        log.event("tool_call", tool="transfer_to_human", args={"reason": reason})
+        moved = False
+        if self.services.transfer is not None:
+            try:
+                moved = await asyncio.wait_for(self.services.transfer(reason), TRANSFER_TIMEOUT_SECONDS)
+            except TimeoutError:
+                log.event("error", tool="transfer_to_human", error=f"no answer in {TRANSFER_TIMEOUT_SECONDS} s")
+        if not moved:
+            log.event("tool_result", tool="transfer_to_human", ok=False,
+                      refused="no transfer path" if self.services.transfer is None else "transfer failed")
             raise ToolError(NO_TRANSFER_REPLY)
-        said = await self._run_with_timeout("transfer_to_human", self.services.tools.transfer_to_human, reason=reason)
-        if not await self.services.transfer(reason):
-            self.services.tools.record.set_outcome("failed")
-            raise ToolError(NO_TRANSFER_REPLY)
+        said = self.services.tools.transfer_to_human(reason)  # recorded only once the caller has moved
+        log.event("tool_result", tool="transfer_to_human", ok=True, result=said)
         return said
 
 

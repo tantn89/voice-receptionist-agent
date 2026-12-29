@@ -7,6 +7,7 @@ import pytest
 
 from receptionist.appointment_calendar import AppointmentCalendar, BookingError
 from receptionist.clinic_profile import ClinicProfile
+from receptionist.tool_deadline import DeadlineExceeded, tool_deadline
 from tests.conftest import NOW
 
 
@@ -80,3 +81,28 @@ def test_two_calls_racing_for_one_slot_book_it_once(calendar: AppointmentCalenda
 def test_next_free_slots_skip_closed_days(calendar: AppointmentCalendar, clinic: ClinicProfile) -> None:
     nearest = calendar.next_free_slots("checkup", dt.date(2027, 1, 9), NOW, limit=2)  # Saturday
     assert [s.date() for s in nearest] == [dt.date(2027, 1, 11)] * 2  # Monday
+
+
+def test_a_write_past_its_deadline_rolls_back(calendar: AppointmentCalendar, clinic: ClinicProfile) -> None:
+    with pytest.raises(DeadlineExceeded), tool_deadline(0.05, stall=0.2):
+        calendar.book("checkup", at(clinic, "2027-01-05", "10:00"), "Ana Silva", "5550101", NOW)
+    assert calendar.all_booked() == []
+
+
+def test_a_write_inside_its_deadline_commits(calendar: AppointmentCalendar, clinic: ClinicProfile) -> None:
+    with tool_deadline(5.0):
+        calendar.book("checkup", at(clinic, "2027-01-05", "10:00"), "Ana Silva", "5550101", NOW)
+    assert len(calendar.all_booked()) == 1
+
+
+def test_times_keep_their_order_across_the_daylight_saving_change(calendar: AppointmentCalendar,
+                                                                   clinic: ClinicProfile) -> None:
+    # US clocks go forward on Sunday 2027-03-14; Friday is EST (-05:00), Monday is EDT (-04:00).
+    march = at(clinic, "2027-03-01", "09:00")  # inside the 60-day booking window
+    friday_late = at(clinic, "2027-03-12", "13:30")
+    monday_early = at(clinic, "2027-03-15", "08:30")
+    calendar.book("consultation", monday_early, "Ana Silva", "5550101", march)
+    calendar.book("consultation", friday_late, "Ben Ode", "5550102", march)
+    assert [a.starts_at for a in calendar.all_booked()] == [friday_late, monday_early]
+    assert monday_early.utcoffset() == dt.timedelta(hours=-4)
+    assert calendar.free_slots("consultation", dt.date(2027, 3, 15), march)[0] == at(clinic, "2027-03-15", "09:00")

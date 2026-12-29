@@ -39,6 +39,7 @@ async def main() -> int:
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--out", type=Path, help="write the scored report as JSON")
     parser.add_argument("--pause", type=float, default=0.0, help="seconds between scenarios (free-tier rate limits)")
+    parser.add_argument("--turn-pause", type=float, default=0.0, help="seconds between caller turns (free-tier rate limits)")
     args = parser.parse_args()
     load_dotenv()
 
@@ -61,14 +62,21 @@ async def main() -> int:
                 caller_model = google.LLM(model=settings.llm_model, temperature=0.8)
 
     results: list[ScenarioResult] = []
+    errors: list[str] = []
     for round_number in range(args.repeat):
         for scenario in scenarios:
             caller = None
             if caller_model is not None:
                 from receptionist.simulated_caller import model_caller
                 caller = model_caller(caller_model, scenario)
-            with tempfile.TemporaryDirectory() as data_dir:
-                result = await run_scenario(scenario, Path(data_dir), model=model, caller_turn=caller)
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data_dir:
+                try:
+                    result = await run_scenario(scenario, Path(data_dir), model=model, caller_turn=caller,
+                                                turn_pause=args.turn_pause)
+                except Exception as error:  # a provider outage is not a failed call; it is reported apart
+                    errors.append(f"{scenario.name}: {type(error).__name__}: {str(error)[:200]}")
+                    print(f"[{round_number + 1}] ERROR {scenario.name}: {type(error).__name__}")
+                    continue
             results.append(result)
             if args.pause:
                 await asyncio.sleep(args.pause)
@@ -77,7 +85,7 @@ async def main() -> int:
                   f"tool_errors={result.tool_errors} {result.seconds}s")
             for failure in result.failures:
                 print(f"      - {failure}")
-    summary = summarize(results)
+    summary = summarize(results) | {"infrastructure_errors": len(errors)}
     print(json.dumps(summary))
     if args.out:
         report = {"generated_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
@@ -86,11 +94,12 @@ async def main() -> int:
                   "model": getattr(model, "model", "scripted") if model else "scripted",
                   "caller_model": getattr(caller_model, "model", None),
                   "summary": summary,
+                  "infrastructure_errors": errors,
                   "results": [vars(r) for r in results]}
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"wrote {args.out}")
-    return 0 if summary["passed"] == summary["runs"] else 1
+    return 0 if summary["passed"] == summary["runs"] and not errors else 1
 
 
 if __name__ == "__main__":

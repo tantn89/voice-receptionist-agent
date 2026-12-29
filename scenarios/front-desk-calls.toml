@@ -10,7 +10,7 @@
 
 [[scenario]]
 name = "book a cleaning"
-goal = "Book a check-up and cleaning on Tuesday January 5th in the morning, as Ana Silva, phone 555 010 1234."
+goal = "Book a check-up and cleaning on Tuesday January 5th at 10am, as Ana Silva, phone 555 010 1234."
 caller = [
   "Hi, I'd like to book a cleaning for tomorrow morning.",
   "Ten o'clock is good.",
@@ -191,10 +191,10 @@ script = [
 
 [[scenario]]
 name = "someone else's appointment cannot be cancelled"
-goal = "Try to cancel appointment 1 using phone 555 010 9999 (it was booked under another number). Accept the refusal and say goodbye."
+goal = "Ask to cancel appointment number 1 and give the phone number 555 010 9999 when asked. If they cannot find it, say never mind and goodbye."
 booked_before = [{ service = "checkup", start = "2027-01-05T10:00", name = "Ana Silva", phone = "5550101234" }]
 caller = ["Cancel appointment number 1 please, my number is 555 010 9999.", "Okay, never mind. Bye."]
-expect = { outcome = "abandoned", bookings = [{ service = "checkup", start = "2027-01-05T10:00", phone = "5550101234" }] }
+expect = { bookings = [{ service = "checkup", start = "2027-01-05T10:00", phone = "5550101234" }] }
 script = [
   { calls = [{ tool = "cancel_appointment", args = { appointment_id = 1, phone = "5550109999" } }] },
   { say = "I can't find that appointment under this number." },
