@@ -1,0 +1,44 @@
+# One real phone call, 2026-12-29: a Vietnamese mobile calling the LiveKit US number.
+# Worker on a Windows PC in Vietnam, LiveKit Cloud region Japan, Deepgram Nova-3 / Aura-2, Gemini 3.1 Flash-Lite.
+# From the turn log via scripts/call_report.py. The caller's name and the last digits of phone numbers are redacted.
+
+   0.00s  call_start {"caller": "***xxx", "faults": []}
+   6.95s  agent : "Thank you for calling Bright Smile Dental, this is the virtual receptionist. How can I help you today?"
+   6.95s  timing (assistant): tts_node_ttfb 256 ms
+  14.27s  caller: "Can we schedule the cleaning for tomorrow at ten AM?"
+  14.27s  timing (user): transcription_delay 355 ms, end_of_turn_delay 430 ms, on_user_turn_completed_delay 0 ms
+  15.99s  tool   -> check_availability({"service": "checkup", "date": "2026-12-30", "time": "10:00", "moving_appointment_id": null, "phone": ""})
+  15.99s  tool   <- check_availability ok in 2 ms: Wednesday December 30 at 10:00 AM is free for a check-up and cleaning.
+  24.39s  agent : "Great, that slot is available. May I have your full name, please?"
+  24.39s  timing (assistant): llm_node_ttft 4630 ms, tts_node_ttfb 247 ms, e2e_latency 7068 ms
+  37.18s  caller: "The phone number is ***xxx."
+  37.18s  timing (user): transcription_delay 357 ms, end_of_turn_delay 428 ms, on_user_turn_completed_delay 0 ms
+  41.42s  agent : "Thank you. Could you please provide your full name as well?"
+  41.42s  timing (assistant): llm_node_ttft 713 ms, tts_node_ttfb 248 ms, e2e_latency 1430 ms
+  45.66s  caller: "[name, spelled out]"
+  45.66s  timing (user): transcription_delay 343 ms, end_of_turn_delay 368 ms, on_user_turn_completed_delay 0 ms
+  60.04s  agent : "Thank you. Just to confirm, I am booking a check-up and cleaning for [name] on Wednesday, December 30th at 10:00 in the morning, and the phone number is ***xxx. Is that correct?"
+  60.04s  timing (assistant): llm_node_ttft 993 ms, tts_node_ttfb 244 ms, e2e_latency 1636 ms
+  63.81s  caller: "Yes. That's correct."
+  63.81s  timing (user): transcription_delay 341 ms, end_of_turn_delay 375 ms, on_user_turn_completed_delay 0 ms
+  64.53s  tool   -> book_appointment({"service": "checkup", "date": "2026-12-30", "time": "10:00", "patient_name": "[name]", "phone": "***xxx"})
+  64.55s  tool   <- book_appointment ok in 18 ms: Booked appointment 1: check-up and cleaning on Wednesday December 30 at 10:00 AM.
+  72.88s  agent : "Your appointment is all set for Wednesday, December 30th at 10:00 in the morning. Is there anything else I can help you with today?"
+  72.88s  timing (assistant): llm_node_ttft 1240 ms, tts_node_ttfb 331 ms, e2e_latency 2718 ms
+  81.16s  caller: "I want to talk about the"
+  81.16s  timing (user): transcription_delay 0 ms, end_of_turn_delay 418 ms, on_user_turn_completed_delay 0 ms
+  81.32s  caller: "data dental insurance."
+  81.32s  timing (user): on_user_turn_completed_delay 0 ms
+  81.94s  tool   -> lookup_clinic_info({"topic": "insurance"})
+  81.94s  tool   <- lookup_clinic_info ok in 1 ms: We accept most PPO plans, including Delta Dental, Cigna and Aetna. We do not accept HMO plans. Bring your insurance card to the visit.
+  95.55s  agent : "We accept most PPO plans, including Delta Dental, Cigna, and Aetna. We do not accept HMO plans. Please remember to bring your insurance card to your visit. Is there anything else I can help you with?"
+  95.55s  timing (assistant): llm_node_ttft 671 ms, tts_node_ttfb 251 ms
+ 100.47s  caller: "No. That's all. Yeah. Thank you."
+ 100.47s  timing (user): transcription_delay 351 ms, end_of_turn_delay 386 ms, on_user_turn_completed_delay 0 ms
+ 101.13s  tool   -> end_call({})
+ 106.71s  agent : "You are very welcome. Thank you for calling Bright Smile Dental, and have a great day."
+ 106.71s  timing (assistant): llm_node_ttft 580 ms, tts_node_ttfb 246 ms, e2e_latency 1978 ms
+ 108.73s  call_end {"reason": "user_initiated", "error": null}
+
+record: outcome=booked intents=['book', 'question'] appointments=[1] tool_errors=0
+summary: intents: book, question; outcome: booked; appointments: 1

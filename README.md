@@ -5,7 +5,8 @@ from its logs alone, why a particular call went wrong?**
 
 > **Sample project, not a client engagement.** The clinic (Bright Smile Dental), its callers and
 > every phone number in this repo are made up. Every number below comes from a saved run under
-> [`results/`](results/) (runs on 2026-12-29). The agent has not taken calls from real patients.
+> [`results/`](results/) (runs on 2026-12-29). The agent has taken two test calls from its developer
+> (one by phone, one by microphone), never from real patients.
 
 An AI receptionist in Python on [LiveKit Agents](https://docs.livekit.io/agents/). It answers a
 phone number, answers questions from the clinic's own facts, checks free times, books, moves and
@@ -24,7 +25,7 @@ stage took, what failed), and the failure modes are planted and tested.
 | 100 calls at once booking different slots | **100/100** booked, 0 double bookings; booking tool p50 433 ms, p95 1.5 s | same |
 | A calendar write held up past its 8-second budget | rolled back, never committed after the caller was told it failed (tested) | [`test_voice_agent_text_mode.py`](tests/test_voice_agent_text_mode.py) |
 | Offline tests (no key, no network) | 57 tests, including the 12 scripted calls, in CI | [`ci.yml`](.github/workflows/ci.yml) |
-| Latency on real phone calls | not measured yet (see [limits](#limits)) | |
+| One real phone call: a Vietnamese mobile to the LiveKit US number, worker in Vietnam | booked a cleaning after reading the details back, answered an insurance question (speech-to-text heard "data dental", the lookup still found Delta Dental), said goodbye and hung up. Caller stops talking to agent audio: p50 **2.0 s**, worst **7.1 s** on the turn that also ran a tool. Speech-to-text 0.35 s, first audio 0.25 s, model first token p50 0.85 s | [`real-phone-call-20261229.txt`](results/real-phone-call-20261229.txt), [`latency-real-calls-20261229.json`](results/latency-real-calls-20261229.json) |
 
 ---
 
@@ -141,10 +142,12 @@ like.
 
 ## Limits
 
-- **No real-call latency yet.** The voice pipeline and phone worker are written against LiveKit
-  Agents 1.9.3 and the session metrics are wired into the turn log, but no phone call has been
-  measured. The live numbers above are text-mode runs against the real model; their durations
-  include deliberate pauses for the free tier's rate limit and say nothing about voice latency.
+- **Two real calls are a sample, not a benchmark.** One phone call and one microphone call give 7
+  agent turns with timings. The slow turns are the model's first token, and the worst one includes
+  a tool round trip (the model asks, the tool answers, the model speaks). They were measured from
+  Vietnam through LiveKit's Japan region to US-hosted providers, with Gemini 3.1 Flash-Lite on a free
+  tier; a worker near the providers would be faster. The text-mode scenario durations include
+  deliberate pauses for the free tier's rate limit and say nothing about voice latency.
 - **The load test leaves out speech.** It runs many calls in one worker process with a stand-in
   model that takes 0.6 s per reply. It measures the agent, tools and calendar under concurrency, not
   speech-to-text, text-to-speech or the phone line. Booking latency grows with concurrency because

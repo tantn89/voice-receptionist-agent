@@ -1,0 +1,103 @@
+{
+  "generated_at": "2026-12-29",
+  "setup": "worker on a Windows PC in Vietnam; LiveKit Cloud region Japan; Deepgram Nova-3 STT and Aura-2 TTS; Gemini 3.1 Flash-Lite",
+  "calls": {
+    "phone (Vietnamese mobile to the LiveKit US number)": {
+      "tts_node_ttfb_ms": {
+        "n": 7,
+        "p50": 248,
+        "p95": 308,
+        "max": 331
+      },
+      "transcription_delay_ms": {
+        "n": 6,
+        "p50": 347,
+        "p95": 356,
+        "max": 357
+      },
+      "end_of_turn_delay_ms": {
+        "n": 6,
+        "p50": 402,
+        "p95": 430,
+        "max": 430
+      },
+      "llm_node_ttft_ms": {
+        "n": 6,
+        "p50": 853,
+        "p95": 3782,
+        "max": 4630
+      },
+      "e2e_latency_ms": {
+        "n": 5,
+        "p50": 1978,
+        "p95": 6198,
+        "max": 7068
+      }
+    },
+    "PC microphone (console mode)": {
+      "tts_node_ttfb_ms": {
+        "n": 3,
+        "p50": 260,
+        "p95": 293,
+        "max": 297
+      },
+      "transcription_delay_ms": {
+        "n": 2,
+        "p50": 436,
+        "p95": 625,
+        "max": 646
+      },
+      "end_of_turn_delay_ms": {
+        "n": 2,
+        "p50": 520,
+        "p95": 642,
+        "max": 655
+      },
+      "llm_node_ttft_ms": {
+        "n": 2,
+        "p50": 1795,
+        "p95": 2708,
+        "max": 2810
+      },
+      "e2e_latency_ms": {
+        "n": 2,
+        "p50": 3243,
+        "p95": 4782,
+        "max": 4953
+      }
+    }
+  },
+  "both_calls": {
+    "tts_node_ttfb_ms": {
+      "n": 10,
+      "p50": 250,
+      "p95": 316,
+      "max": 331
+    },
+    "transcription_delay_ms": {
+      "n": 8,
+      "p50": 347,
+      "p95": 545,
+      "max": 646
+    },
+    "end_of_turn_delay_ms": {
+      "n": 8,
+      "p50": 402,
+      "p95": 576,
+      "max": 655
+    },
+    "llm_node_ttft_ms": {
+      "n": 8,
+      "p50": 886,
+      "p95": 3993,
+      "max": 4630
+    },
+    "e2e_latency_ms": {
+      "n": 7,
+      "p50": 1978,
+      "p95": 6434,
+      "max": 7068
+    }
+  },
+  "note": "Two calls, 7 agent turns with timings in total: too few for stable percentiles. e2e_latency is the time from the caller stopping to the agent's first audio; it includes tool calls in that turn."
+}

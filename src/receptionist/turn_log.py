@@ -40,8 +40,21 @@ def _last_three(text: str) -> str:
     return "***" + digits[-3:] if digits else text
 
 
+_WORD_DIGITS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+                "six": "6", "seven": "7", "eight": "8", "nine": "9"}
+_DIGIT_WORD = r"(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine|\d)"
+# A number read aloud: "one two one three six one eight ..." (speech-to-text often writes digits as words).
+_SPOKEN_NUMBER = re.compile(rf"\b{_DIGIT_WORD}(?:[\s,.-]+{_DIGIT_WORD}){{6,}}\b", re.IGNORECASE)
+
+
+def _mask_spoken(match: re.Match[str]) -> str:
+    digits = "".join(_WORD_DIGITS.get(w.lower(), w) for w in re.findall(r"[A-Za-z]+|\d", match.group()))
+    return "***" + digits[-3:]
+
+
 def mask_phone(text: str) -> str:
-    """Keep only the last 3 digits of anything that looks like a phone number."""
+    """Keep only the last 3 digits of anything that looks like a phone number, written or read aloud."""
+    text = _SPOKEN_NUMBER.sub(_mask_spoken, text)
     shielded: list[str] = []
 
     def _shield(match: re.Match[str]) -> str:
