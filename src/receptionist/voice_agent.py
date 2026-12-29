@@ -9,6 +9,7 @@ record. Nothing here knows about audio, so the same agent runs in text-only test
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -45,6 +46,16 @@ class CallServices:
     # Moves the caller to a human. Returns False when no transfer path exists (no SIP trunk or
     # number configured), and the agent then offers a message instead.
     transfer: Callable[[str], Awaitable[bool]] | None = None
+    pending: set[asyncio.Future[Any]] = field(default_factory=set)
+
+    def track(self, worker: asyncio.Future[Any]) -> None:
+        self.pending.add(worker)
+        worker.add_done_callback(self.pending.discard)
+
+    async def idle(self) -> None:
+        """Wait for tool work still running in threads, so the saved record matches the calendar."""
+        if self.pending:
+            await asyncio.wait(set(self.pending), timeout=self.tool_timeout + 2)
 
 
 class Receptionist(Agent):
@@ -80,9 +91,18 @@ class Receptionist(Agent):
             if stall:
                 log.event("fault", fault="tool_timeout", tool=name, stall_s=stall)
             started = time.monotonic()
+            with tool_deadline(services.tool_timeout, stall):  # the worker task copies this context
+                worker = asyncio.ensure_future(asyncio.to_thread(method, **args))
+            services.track(worker)
             try:
-                with tool_deadline(services.tool_timeout, stall):
-                    result = await asyncio.to_thread(method, **args)
+                try:
+                    result = await asyncio.shield(worker)
+                except asyncio.CancelledError:
+                    # The session is closing. A thread cannot be stopped, so wait for it (its deadline
+                    # bounds the wait) before releasing the lock, then let the cancellation through.
+                    with contextlib.suppress(Exception):
+                        await worker
+                    raise
             except DeadlineExceeded:
                 services.tools.record.tool_errors += 1
                 log.event("tool_result", tool=name, ok=False, timeout_s=services.tool_timeout, ms=_ms(started))
@@ -109,7 +129,8 @@ class Receptionist(Agent):
         return await self._run("lookup_clinic_info", self.services.tools.lookup_clinic_info, topic=topic)
 
     @function_tool()
-    async def check_availability(self, context: RunContext, service: str, date: str, time: str = "") -> str:
+    async def check_availability(self, context: RunContext, service: str, date: str, time: str = "",
+                                 moving_appointment_id: int = 0, phone: str = "") -> str:
         """Check free appointment times for a visit type on one day. Give a time to ask about one
         exact start time; leave it empty to get every free start time that day.
 
@@ -117,9 +138,11 @@ class Receptionist(Agent):
             service: Visit key: checkup, consultation, whitening or emergency.
             date: Day as YYYY-MM-DD in the clinic's time zone.
             time: Optional start time as 24-hour HH:MM, when the caller asked for a specific time.
+            moving_appointment_id: When rescheduling, the appointment being moved (its own slot then counts as free).
+            phone: With moving_appointment_id, the phone number it is booked under.
         """
-        return await self._run("check_availability", self.services.tools.check_availability,
-                                            service=service, date=date, time=time)
+        return await self._run("check_availability", self.services.tools.check_availability, service=service,
+                               date=date, time=time, moving_appointment_id=moving_appointment_id or None, phone=phone)
 
     @function_tool()
     async def book_appointment(self, context: RunContext, service: str, date: str, time: str,
@@ -193,6 +216,10 @@ class Receptionist(Agent):
             reason: Why, in a few words (asked for a person, billing, complaint, upset, not understood).
         """
         log = self.services.turn_log
+        try:
+            reason = self.services.tools.transfer_reason(reason)  # validated before anything leaves the building
+        except ToolRefusal as refusal:
+            raise ToolError(str(refusal)) from None
         log.event("tool_call", tool="transfer_to_human", args={"reason": reason})
         moved = False
         if self.services.transfer is not None:

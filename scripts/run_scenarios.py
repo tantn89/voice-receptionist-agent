@@ -44,6 +44,8 @@ async def main() -> int:
     load_dotenv()
 
     scenarios = [s for s in load_scenarios() if not args.only or args.only in s.name]
+    if not scenarios or args.repeat < 1:
+        parser.error("no scenario selected (check --only) or --repeat below 1")
     model = caller_model = None
     if args.live:
         from receptionist.phone_worker import build_llm

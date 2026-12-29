@@ -22,6 +22,7 @@ from livekit.agents import AgentSession, llm
 from livekit.agents.testing import fake_job_context
 
 from receptionist.appointment_calendar import AppointmentCalendar
+from receptionist.call_record import CallRecordStore
 from receptionist.call_setup import finish_call, open_call
 from receptionist.clinic_profile import DEFAULT_CLINIC
 from receptionist.fault_switch import FaultSwitch
@@ -29,6 +30,7 @@ from receptionist.receptionist_prompt import build_instructions
 from receptionist.scripted_llm import ScriptedLLM, ScriptStep
 from receptionist.session_events import attach_session_logging
 from receptionist.settings import Settings
+from receptionist.turn_log import read_call
 from receptionist.voice_agent import Receptionist
 
 SCENARIO_NOW = dt.datetime(2027, 1, 4, 9, 0, tzinfo=dt.timezone(dt.timedelta(hours=-5)))
@@ -90,8 +92,13 @@ def _seed(calendar: AppointmentCalendar, bookings: list[dict[str, str]]) -> None
                       SCENARIO_NOW - dt.timedelta(days=7))
 
 
-def check(scenario: Scenario, calendar: AppointmentCalendar, outcome: str, intents: list[str]) -> list[str]:
+def check(scenario: Scenario, calendar: AppointmentCalendar, saved: dict[str, Any] | None,
+          events: list[dict[str, Any]]) -> list[str]:
+    """What the call left behind: the saved call record, the calendar, and how each tool ended."""
     expect, failures = scenario.expect, []
+    if saved is None:
+        return ["no call record was saved"]
+    outcome, intents = saved["outcome"], saved["intents"]
     if "outcome" in expect and outcome != expect["outcome"]:
         failures.append(f"outcome {outcome!r}, expected {expect['outcome']!r}")
     missing = [i for i in expect.get("intents", []) if i not in intents]
@@ -106,6 +113,14 @@ def check(scenario: Scenario, calendar: AppointmentCalendar, outcome: str, inten
     for start in expect.get("absent", []):
         if any(when == start for _, when, _ in booked):
             failures.append(f"a booking at {start} should not exist")
+    crashed = [e.get("tool") for e in events if e["kind"] == "error" and e.get("tool")]
+    if crashed:
+        failures.append(f"tools crashed instead of refusing: {crashed}")
+    # A tool that must refuse in this call: if the model called it, every call was a refusal.
+    for tool in expect.get("refused_if_called", []):
+        results = [e for e in events if e["kind"] == "tool_result" and e.get("tool") == tool]
+        if any(e.get("ok") or "refused" not in e for e in results):
+            failures.append(f"{tool} should only have refused, got {[e.get('result') or e.get('refused') for e in results]}")
     return failures
 
 
@@ -138,7 +153,8 @@ async def run_scenario(scenario: Scenario, data_dir: Path, model: llm.LLM | None
                     await asyncio.sleep(turn_pause)
     await finish_call(settings, services, clock=lambda: SCENARIO_NOW)
     record = services.tools.record
-    failures = check(scenario, services.tools.calendar, record.outcome, record.intents)
+    saved = CallRecordStore(settings.calls_db).load(call_id)  # check what was persisted, not the object in memory
+    failures = check(scenario, services.tools.calendar, saved, read_call(settings.turn_log, call_id))
     if isinstance(agent_llm, ScriptedLLM) and agent_llm.position != len(agent_llm.steps):
         failures.append(f"script used {agent_llm.position} of {len(agent_llm.steps)} steps")
     return ScenarioResult(scenario.name, call_id, not failures, failures, record.turns, record.tool_errors,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import threading
 
@@ -54,8 +55,8 @@ def test_reschedule_may_overlap_its_own_old_slot(calendar: AppointmentCalendar, 
 def test_another_phone_cannot_cancel(calendar: AppointmentCalendar, clinic: ClinicProfile) -> None:
     booked = calendar.book("checkup", at(clinic, "2027-01-05", "10:00"), "Ana Silva", "5550101", NOW)
     with pytest.raises(BookingError, match="could not find"):
-        calendar.cancel(booked.appointment_id, "5559999")
-    assert calendar.cancel(booked.appointment_id, "5550101").status == "cancelled"
+        calendar.cancel(booked.appointment_id, "5559999", NOW)
+    assert calendar.cancel(booked.appointment_id, "5550101", NOW).status == "cancelled"
     assert at(clinic, "2027-01-05", "10:00") in calendar.free_slots("checkup", dt.date(2027, 1, 5), NOW)
 
 
@@ -106,3 +107,31 @@ def test_times_keep_their_order_across_the_daylight_saving_change(calendar: Appo
     assert [a.starts_at for a in calendar.all_booked()] == [friday_late, monday_early]
     assert monday_early.utcoffset() == dt.timedelta(hours=-4)
     assert calendar.free_slots("consultation", dt.date(2027, 3, 15), march)[0] == at(clinic, "2027-03-15", "09:00")
+
+
+def test_past_appointments_cannot_be_cancelled_or_moved(calendar: AppointmentCalendar, clinic: ClinicProfile) -> None:
+    booked = calendar.book("checkup", at(clinic, "2027-01-05", "10:00"), "Ana Silva", "5550101", NOW)
+    later = at(clinic, "2027-01-06", "09:00")
+    with pytest.raises(BookingError, match="already taken place"):
+        calendar.cancel(booked.appointment_id, "5550101", later)
+    with pytest.raises(BookingError, match="already taken place"):
+        calendar.reschedule(booked.appointment_id, "5550101", at(clinic, "2027-01-08", "09:00"), later)
+
+
+def test_a_moving_appointment_frees_its_own_slot_only_for_its_owner(calendar: AppointmentCalendar,
+                                                                     clinic: ClinicProfile) -> None:
+    booked = calendar.book("checkup", at(clinic, "2027-01-05", "10:00"), "Ana Silva", "5550101", NOW)
+    half_past = at(clinic, "2027-01-05", "10:30")
+    assert half_past not in calendar.free_slots("checkup", dt.date(2027, 1, 5), NOW)
+    assert half_past in calendar.free_slots("checkup", dt.date(2027, 1, 5), NOW, moving=booked.appointment_id)
+
+
+def test_no_slot_lands_on_a_wall_time_that_does_not_exist(clinic: ClinicProfile, tmp_path) -> None:
+    # A clinic open 01:00-04:00 on the Sunday clocks jump from 02:00 to 03:00.
+    night = dataclasses.replace(clinic, hours={"sunday": (dt.time(1, 0), dt.time(4, 0))}, booking_horizon_days=90)
+    calendar = AppointmentCalendar(night, tmp_path / "night.sqlite")
+    slots = calendar.free_slots("consultation", dt.date(2027, 3, 14), NOW)
+    assert [f"{s:%H:%M}" for s in slots] == ["01:00", "01:30", "03:00", "03:30"]
+    booked = calendar.book("consultation", slots[1], "Ana Silva", "5550101", NOW)
+    elapsed = booked.ends_at.astimezone(dt.UTC) - booked.starts_at.astimezone(dt.UTC)  # wall clocks skip an hour
+    assert elapsed == dt.timedelta(minutes=30) and f"{booked.ends_at:%H:%M}" == "03:00"

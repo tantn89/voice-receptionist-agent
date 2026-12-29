@@ -66,8 +66,8 @@ async def answer_call(ctx: JobContext) -> None:
         try:
             await ctx.transfer_sip_participant(caller, f"tel:{settings.transfer_to}")
             return True
-        except Exception:
-            log.exception("transfer failed (%s)", reason)
+        except Exception as error:  # the reason is caller-controlled text, so it stays out of the worker log
+            log.warning("transfer failed for %s: %s", call_id, type(error).__name__)
             return False
 
     can_transfer = bool(settings.transfer_to) and caller is not None and number is not None

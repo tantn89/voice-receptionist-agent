@@ -14,6 +14,7 @@ from pathlib import Path
 
 from receptionist.call_record import CallRecordStore
 from receptionist.call_timeline import call_ids, latency_summary, timeline
+from receptionist.turn_log import mask_phone
 
 
 def main() -> int:
@@ -45,8 +46,9 @@ def main() -> int:
         print(line)
     record = CallRecordStore(args.data_dir / "calls.sqlite").load(args.call_id)
     if record:
+        # The stored record keeps the call-back number for the front desk; the report masks it.
         print(f"\nrecord: outcome={record['outcome']} intents={record['intents']} appointments={record['appointment_ids']} "
-              f"tool_errors={record['tool_errors']}\nsummary: {record['summary']}")
+              f"tool_errors={record['tool_errors']}\nsummary: {mask_phone(str(record['summary']))}")
     return 0
 
 

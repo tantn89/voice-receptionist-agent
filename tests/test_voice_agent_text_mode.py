@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -121,3 +122,23 @@ async def test_without_the_fault_a_spoken_turn_is_untouched(tools: ReceptionistT
     message = ChatMessage(role="user", content=["the fifteenth please"])
     await Receptionist(services(tools, tmp_path), instructions="test").on_user_turn_completed(ChatContext.empty(), message)
     assert message.text_content == "the fifteenth please"
+
+
+async def test_a_cancelled_tool_call_finishes_its_thread_before_the_call_is_saved(tools: ReceptionistTools,
+                                                                                  tmp_path: Path) -> None:
+    """The session closes while a booking runs in a thread. The cancellation waits for the thread,
+    and idle() lets the call record be saved only after the booking has landed."""
+    call = services(tools, tmp_path)
+    agent = Receptionist(call, instructions="test")
+
+    def slow_booking(**kwargs: str) -> str:
+        time.sleep(0.4)
+        return tools.book_appointment(**kwargs)
+
+    running = asyncio.create_task(agent._run("book_appointment", slow_booking, **BOOK))
+    await asyncio.sleep(0.1)
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    await call.idle()
+    assert tools.record.outcome == "booked" and len(tools.calendar.all_booked()) == 1

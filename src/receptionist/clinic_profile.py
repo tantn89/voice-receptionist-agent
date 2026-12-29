@@ -17,6 +17,7 @@ class Service:
     name: str
     minutes: int
     price: str
+    aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -64,9 +65,15 @@ def load_clinic(path: Path) -> ClinicProfile:
         if start >= end:
             raise ValueError(f"{day}: opening {start} is not before closing {end}")
         hours[day] = (start, end)
-    services = {s["key"]: Service(s["key"], s["name"], int(s["minutes"]), s["price"]) for s in raw["services"]}
+    services = {s["key"]: Service(s["key"], s["name"], int(s["minutes"]), s["price"],
+                                  tuple(a.lower() for a in s.get("aliases", [])))
+                for s in raw["services"]}
     slot = int(raw["slot_minutes"])
+    if slot <= 0:
+        raise ValueError(f"slot_minutes must be positive, got {slot}")
     for service in services.values():
+        if service.minutes <= 0:
+            raise ValueError(f"service {service.key} must last a positive number of minutes")
         if service.minutes % slot:
             raise ValueError(f"service {service.key} lasts {service.minutes} min, not a multiple of the {slot}-min slot")
     return ClinicProfile(

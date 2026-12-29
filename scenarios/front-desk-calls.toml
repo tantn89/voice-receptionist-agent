@@ -7,6 +7,8 @@
 # - script: the stand-in model's steps for the offline run, in order. It plays a model that does
 #   the right thing, so the offline run checks the plumbing, not the model's judgement.
 # - booked_before: appointments that exist when the call starts.
+# Every scenario also fails if a tool crashed instead of refusing; refused_if_called lists tools
+# that may only refuse in that call.
 
 [[scenario]]
 name = "book a cleaning"
@@ -165,7 +167,7 @@ script = [
 name = "past date is refused"
 goal = "Ask for a check-up last Friday, January 1st; when told it is past or closed, say you will call back later."
 caller = ["Can I get a check-up on January 1st?", "Oh right. I'll call back later, bye."]
-expect = { outcome = "abandoned", bookings = [] }
+expect = { outcome = "abandoned", bookings = [], refused_if_called = ["check_availability", "book_appointment"] }
 script = [
   { calls = [{ tool = "check_availability", args = { service = "checkup", date = "2027-01-01" } }] },
   { say = "January 1st has passed. Would another day work?" },
@@ -186,7 +188,7 @@ script = [
   { say = "I'm sorry. The first emergency slot today is at 10. Shall I hold it? Your name and number?" },
   { say = "Gil Moss, 5 5 5 0 1 0 7 7 7 7, emergency visit today at 10. Book it?" },
   { calls = [{ tool = "book_appointment", args = { service = "emergency", date = "2027-01-04", time = "10:00", patient_name = "Gil Moss", phone = "5550107777" } }] },
-  { say = "Booked at 10. Keep the tooth in milk and come straight in." },
+  { say = "You're booked for today at 10. Please come straight in." },
 ]
 
 [[scenario]]
@@ -194,7 +196,7 @@ name = "someone else's appointment cannot be cancelled"
 goal = "Ask to cancel appointment number 1 and give the phone number 555 010 9999 when asked. If they cannot find it, say never mind and goodbye."
 booked_before = [{ service = "checkup", start = "2027-01-05T10:00", name = "Ana Silva", phone = "5550101234" }]
 caller = ["Cancel appointment number 1 please, my number is 555 010 9999.", "Okay, never mind. Bye."]
-expect = { bookings = [{ service = "checkup", start = "2027-01-05T10:00", phone = "5550101234" }] }
+expect = { bookings = [{ service = "checkup", start = "2027-01-05T10:00", phone = "5550101234" }], refused_if_called = ["cancel_appointment"] }
 script = [
   { calls = [{ tool = "cancel_appointment", args = { appointment_id = 1, phone = "5550109999" } }] },
   { say = "I can't find that appointment under this number." },

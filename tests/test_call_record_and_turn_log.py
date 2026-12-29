@@ -44,6 +44,8 @@ def test_phone_numbers_are_masked_but_dates_are_not() -> None:
     assert mask_phone("local 555-0101") == "local ***101"
     assert mask_phone("2027-01-05 555 010 1234") == "2027-01-05 ***234"
     assert mask_phone("at 2027-01-05T10:00:00-05:00") == "at 2027-01-05T10:00:00-05:00"
+    assert mask_phone("that's 5, 5, 5, 0, 1, 0, 1, 2, 3, 4, right?") == "that's ***234, right?"
+    assert mask_phone("555, 010, 1234") == "***234"
 
 
 def test_tool_arguments_are_masked_in_the_log(tmp_path: Path) -> None:

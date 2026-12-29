@@ -22,27 +22,32 @@ reason = "New Year's Day"
 date = "2027-01-18"
 reason = "staff training"
 
-# Services the agent may book. Anything else is a message for the front desk.
+# Services the agent may book. Anything else is a message for the front desk. A caller's words
+# match a service only through its key or one of its aliases, as a whole phrase.
 [[services]]
 key = "checkup"
+aliases = ["check-up", "checkup", "cleaning", "teeth cleaning", "exam", "dental exam"]
 name = "check-up and cleaning"
 minutes = 60
 price = "$120, or covered by most insurance plans"
 
 [[services]]
 key = "consultation"
+aliases = ["consultation", "new patient", "first visit"]
 name = "new patient consultation"
 minutes = 30
 price = "free"
 
 [[services]]
 key = "whitening"
+aliases = ["whitening", "teeth whitening", "bleaching"]
 name = "teeth whitening"
 minutes = 90
 price = "$350"
 
 [[services]]
 key = "emergency"
+aliases = ["emergency", "urgent", "toothache", "broken tooth", "knocked-out tooth", "knocked out tooth"]
 name = "emergency visit"
 minutes = 30
 price = "$90 plus treatment"

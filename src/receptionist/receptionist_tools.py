@@ -37,16 +37,15 @@ class ReceptionistTools:
 
     # ---- parsing -------------------------------------------------------------------------
     def _service(self, service: str) -> str:
-        """Match a visit key, or the caller's words ("a cleaning", "teeth whitening") by whole words."""
-        key = service.strip().lower()
-        if key in self.clinic.services:
-            return key
-        words = {w for w in re.findall(r"[a-z]+", key) if len(w) >= 4}
-        scored = [(len(words & set(re.findall(r"[a-z]+", f"{item.key} {item.name}"))), item.key)
-                  for item in self.clinic.services.values()]
-        best = max(scored, default=(0, ""))
-        if best[0] and [score for score, _ in scored].count(best[0]) == 1:
-            return best[1]
+        """A visit key, or the caller's words when they contain exactly one service's key or alias as
+        a whole phrase ("just a cleaning"). Anything vaguer is refused rather than guessed."""
+        text = " " + " ".join(re.findall(r"[a-z]+(?:-[a-z]+)*", service.lower())) + " "
+        if text.strip() in self.clinic.services:
+            return text.strip()
+        matches = {item.key for item in self.clinic.services.values()
+                   for phrase in (item.key, *item.aliases) if f" {phrase} " in text}
+        if len(matches) == 1:
+            return matches.pop()
         names = ", ".join(s.name for s in self.clinic.services.values())
         raise ToolRefusal(f"we book these visits by phone: {names}")
 
@@ -117,10 +116,17 @@ class ReceptionistTools:
 
         return ", ".join(clock(a) if a == b else f"{clock(a)} to {clock(b)}" for a, b in spans)
 
-    def check_availability(self, service: str, date: str, time: str = "") -> str:
+    def check_availability(self, service: str, date: str, time: str = "", moving_appointment_id: int | None = None,
+                           phone: str = "") -> str:
         key, day = self._service(service), self._day(date)
         now = self.clock()
-        slots = self.calendar.free_slots(key, day, now)
+        moving = None
+        if moving_appointment_id:  # the caller is moving this appointment, so its own slot counts as free
+            try:
+                moving = self.calendar.owned(self._appointment_id(moving_appointment_id), self._phone(phone), now).appointment_id
+            except BookingError as error:
+                raise ToolRefusal(str(error)) from None
+        slots = self.calendar.free_slots(key, day, now, moving)
         name = self.clinic.services[key].name
         if time.strip():
             wanted = self._start(date, time)
@@ -149,7 +155,7 @@ class ReceptionistTools:
         self.record.caller_name = patient_name.strip()
         self.record.appointment_ids.append(appointment.appointment_id)
         self.record.set_outcome("booked")
-        return f"Booked {self._say(appointment)}, for {appointment.patient_name}."
+        return f"Booked {self._say(appointment)}."  # the caller's own words are not echoed back to the model
 
     def find_appointments(self, phone: str) -> str:
         number = self._phone(phone)
@@ -173,7 +179,7 @@ class ReceptionistTools:
     def cancel_appointment(self, appointment_id: int, phone: str) -> str:
         self.record.note_intent("cancel")
         try:
-            appointment = self.calendar.cancel(self._appointment_id(appointment_id), self._phone(phone))
+            appointment = self.calendar.cancel(self._appointment_id(appointment_id), self._phone(phone), self.clock())
         except BookingError as error:
             raise ToolRefusal(str(error)) from None
         if appointment.appointment_id not in self.record.appointment_ids:
@@ -193,9 +199,12 @@ class ReceptionistTools:
 
     def transfer_to_human(self, reason: str) -> str:
         self.record.note_intent("transfer")
-        self.transfers.append(TransferRequest(self._text(reason, "reason", 120) or "caller asked"))
+        self.transfers.append(TransferRequest(self.transfer_reason(reason)))
         self.record.set_outcome("transferred")
         return f"Transferring the caller to {self.clinic.phone_for_humans}."
+
+    def transfer_reason(self, reason: str) -> str:
+        return self._text(reason, "reason", 120) or "caller asked"
 
     def lookup_clinic_info(self, topic: str) -> str:
         """The clinic's own answer on a topic, or a plain 'not on file' so the model does not guess."""

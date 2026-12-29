@@ -60,6 +60,7 @@ class AppointmentCalendar:
         self.path = path
         with self._connect() as connection:
             connection.executescript(SCHEMA)
+            connection.execute("PRAGMA journal_mode=WAL")  # readers never hold up a writer's COMMIT
 
     def _row(self, row: sqlite3.Row) -> Appointment:
         zone = self.clinic.timezone
@@ -88,6 +89,7 @@ class AppointmentCalendar:
             try:
                 yield connection
                 checkpoint()  # past the tool's deadline: roll back rather than commit behind the caller's back
+                connection.execute(f"PRAGMA busy_timeout = {round(lock_wait_seconds() * 1000)}")
                 connection.execute("COMMIT")
             except BaseException:
                 connection.execute("ROLLBACK")
@@ -113,17 +115,19 @@ class AppointmentCalendar:
         length = dt.timedelta(minutes=self.clinic.services[service].minutes)
         step = dt.timedelta(minutes=self.clinic.slot_minutes)
         booked = self._booked(connection, day, skip_id)
-        slots, start = [], hours[0]
-        while start + length <= hours[1]:
+        # Step in UTC, so a day with a daylight-saving change never yields a wall time that does not exist.
+        slots, start, close = [], hours[0].astimezone(dt.UTC), hours[1].astimezone(dt.UTC)
+        while start + length <= close:
             clash = any(start < b_end and b_start < start + length for b_start, b_end in booked)
             if start >= now + MIN_LEAD and not clash:
-                slots.append(start)
+                slots.append(start.astimezone(self.clinic.timezone))
             start += step
         return slots
 
-    def free_slots(self, service: str, day: dt.date, now: dt.datetime) -> list[dt.datetime]:
+    def free_slots(self, service: str, day: dt.date, now: dt.datetime, moving: int | None = None) -> list[dt.datetime]:
+        """Free start times; `moving` is an appointment being rescheduled, whose own slot counts as free."""
         with self._connect() as connection:
-            slots = self._free(connection, service, day, now)
+            slots = self._free(connection, service, day, now, moving)
         checkpoint()
         return slots
 
@@ -146,7 +150,8 @@ class AppointmentCalendar:
                 raise BookingError(f"{local:%A %B} {local.day} is not available: {reason}")
             when = f"{local:%A %B} {local.day} at {local:%I:%M %p}".replace(" 0", " ")
             raise BookingError(f"{when} is not free for that visit")
-        return local + dt.timedelta(minutes=self.clinic.services[service].minutes)
+        length = dt.timedelta(minutes=self.clinic.services[service].minutes)
+        return (local.astimezone(dt.UTC) + length).astimezone(self.clinic.timezone)
 
     def book(self, service: str, start: dt.datetime, patient_name: str, phone: str, now: dt.datetime,
              call_id: str | None = None) -> Appointment:
@@ -174,25 +179,32 @@ class AppointmentCalendar:
             rows = connection.execute("SELECT * FROM appointment WHERE status = 'booked' ORDER BY starts_at").fetchall()
         return [self._row(r) for r in rows]
 
-    def _booked_row(self, connection: sqlite3.Connection, appointment_id: int, phone: str) -> sqlite3.Row:
+    def _booked_row(self, connection: sqlite3.Connection, appointment_id: int, phone: str, now: dt.datetime) -> sqlite3.Row:
         row = connection.execute("SELECT * FROM appointment WHERE appointment_id = ? AND phone = ? AND status = 'booked'",
                                  (appointment_id, phone.strip())).fetchone()
         if row is None:
             raise BookingError("I could not find that appointment under this phone number")
+        if row["starts_at"] < _utc(now):
+            raise BookingError("that appointment has already taken place")
         return row
+
+    def owned(self, appointment_id: int, phone: str, now: dt.datetime) -> Appointment:
+        """An upcoming appointment booked under this phone number, or a BookingError."""
+        with self._connect() as connection:
+            return self._row(self._booked_row(connection, appointment_id, phone, now))
 
     def reschedule(self, appointment_id: int, phone: str, start: dt.datetime, now: dt.datetime) -> Appointment:
         with self._write() as connection:
-            row = self._booked_row(connection, appointment_id, phone)
+            row = self._booked_row(connection, appointment_id, phone, now)
             end = self._check_slot(connection, row["service"], start, now, skip_id=appointment_id)
             connection.execute("UPDATE appointment SET starts_at = ?, ends_at = ? WHERE appointment_id = ?",
                                (_utc(start), _utc(end), appointment_id))
             row = connection.execute("SELECT * FROM appointment WHERE appointment_id = ?", (appointment_id,)).fetchone()
         return self._row(row)
 
-    def cancel(self, appointment_id: int, phone: str) -> Appointment:
+    def cancel(self, appointment_id: int, phone: str, now: dt.datetime) -> Appointment:
         with self._write() as connection:
-            self._booked_row(connection, appointment_id, phone)
+            self._booked_row(connection, appointment_id, phone, now)
             connection.execute("UPDATE appointment SET status = 'cancelled' WHERE appointment_id = ?", (appointment_id,))
             row = connection.execute("SELECT * FROM appointment WHERE appointment_id = ?", (appointment_id,)).fetchone()
         return self._row(row)

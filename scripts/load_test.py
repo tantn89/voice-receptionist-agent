@@ -115,9 +115,12 @@ async def main() -> int:
                   "machine": "development PC (Windows 11), one worker process, text mode", "levels": rows}
         args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(f"wrote {args.out}")
+    def expected(row: dict[str, object]) -> int:
+        return 1 if row["mode"] == "contention" else int(row["callers"])  # type: ignore[call-overload]
+
+    # The calls that heard "booked" and the rows in the calendar must both match the expected count.
     broken = [r for r in rows if r["crashed_calls"] or r["double_bookings"]
-              or (r["mode"] == "contention" and r["appointments_in_calendar"] != 1)
-              or (r["mode"] == "spread" and r["calls_booked"] != r["callers"])]
+              or r["calls_booked"] != expected(r) or r["appointments_in_calendar"] != expected(r)]
     return 1 if broken else 0
 
 

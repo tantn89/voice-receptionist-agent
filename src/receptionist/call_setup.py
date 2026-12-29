@@ -53,10 +53,11 @@ def summarize(record: CallRecord) -> str:
 
 
 async def finish_call(settings: Settings, services: CallServices, clock: Callable[[], dt.datetime] = now_utc) -> None:
+    await services.idle()  # a tool still finishing in a thread could change the outcome
     record = services.tools.record
     record.summary = summarize(record)
-    store = CallRecordStore(settings.calls_db, settings.webhook_url, settings.webhook_token)
-    store.save(record, clock())
+    store = await asyncio.to_thread(CallRecordStore, settings.calls_db, settings.webhook_url, settings.webhook_token)
+    await asyncio.to_thread(store.save, record, clock())
     if store.webhook_url:
         client = None
         if settings.faults.webhook_down:  # planted fault: the CRM answers 503 to every attempt

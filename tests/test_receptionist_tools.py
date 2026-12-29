@@ -17,7 +17,8 @@ def test_book_then_find_then_cancel(tools: ReceptionistTools) -> None:
 def test_service_names_are_matched_by_whole_words(tools: ReceptionistTools) -> None:
     assert "teeth whitening" in tools.check_availability("a whitening session", "2027-01-05")
     assert "check-up and cleaning" in tools.check_availability("just a cleaning", "2027-01-05")
-    for unknown in ("root canal", "a", "e"):
+    assert "emergency visit" in tools.check_availability("a knocked-out tooth", "2027-01-05")
+    for unknown in ("root canal", "a", "e", "routine visit", "patient records", "cleaning or whitening"):
         with pytest.raises(ToolRefusal, match="we book these visits"):
             tools.check_availability(unknown, "2027-01-05")
 

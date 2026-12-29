@@ -27,7 +27,7 @@ KINDS = (
     "fault",                  # a planted fault fired (demo only)
     "error",
 )
-_DIGITS = re.compile(r"\+?\d[\d\s().-]{5,}\d")
+_DIGITS = re.compile(r"\+?\d[\d\s().,-]{5,}\d")  # commas too: transcripts read numbers back as "555, 010, ..."
 # Dates, times and ISO timestamps are shielded before masking, so "2027-01-05 555 010 1234" keeps
 # its date and loses the number.
 _DATE_OR_TIME = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[+-]\d{2}:\d{2}|Z)?)?|\b\d{1,2}:\d{2}\b")
