@@ -134,7 +134,8 @@ class AppointmentCalendar:
             if self.clinic.opening_hours(local.date()) is None:
                 reason = self.clinic.closed_dates.get(local.date(), "the clinic is closed that day")
                 raise BookingError(f"{local:%A %B} {local.day} is not available: {reason}")
-            raise BookingError(f"{local:%A %B} {local.day} at {local:%I:%M %p}".replace(" 0", " ") + " is not free for that visit")
+            when = f"{local:%A %B} {local.day} at {local:%I:%M %p}".replace(" 0", " ")
+            raise BookingError(f"{when} is not free for that visit")
         return local + dt.timedelta(minutes=self.clinic.services[service].minutes)
 
     def book(self, service: str, start: dt.datetime, patient_name: str, phone: str, now: dt.datetime,

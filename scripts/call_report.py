@@ -36,7 +36,8 @@ def main() -> int:
         summary = latency_summary(log_path)
         print(json.dumps(summary, indent=2))
         if args.out:
-            args.out.write_text(json.dumps({"source": "turn log of real calls", "stages_ms": summary}, indent=2), encoding="utf-8")
+            report = {"source": "turn log of real calls", "stages_ms": summary}
+            args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
         return 0
     if not args.call_id:
         parser.error("give a call id, --list or --latency")
