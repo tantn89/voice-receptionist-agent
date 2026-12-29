@@ -51,12 +51,18 @@ server = AgentServer()
 @server.rtc_session(agent_name=AGENT_NAME)
 async def answer_call(ctx: JobContext) -> None:
     settings = load_settings()
-    await ctx.connect()
-    caller = await ctx.wait_for_participant()
-    number = caller.attributes.get("sip.phoneNumber") if caller.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP else None
+    caller: rtc.RemoteParticipant | None = None
+    number = None
+    if not ctx.is_fake_job():  # console mode has no room to join and no caller to wait for
+        await ctx.connect()
+        caller = await ctx.wait_for_participant()
+        if caller.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP:
+            number = caller.attributes.get("sip.phoneNumber")
     call_id = f"call-{uuid.uuid4().hex[:12]}"
 
     async def transfer(reason: str) -> bool:
+        if caller is None:
+            return False
         try:
             await ctx.transfer_sip_participant(caller, f"tel:{settings.transfer_to}")
             return True
@@ -64,7 +70,7 @@ async def answer_call(ctx: JobContext) -> None:
             log.exception("transfer failed (%s)", reason)
             return False
 
-    can_transfer = bool(settings.transfer_to) and number is not None
+    can_transfer = bool(settings.transfer_to) and caller is not None and number is not None
     services = open_call(settings, call_id, number, transfer=transfer if can_transfer else None)
     clinic = services.tools.clinic
     session = build_session(settings)
