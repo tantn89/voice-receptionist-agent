@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "voice-receptionist-agent"
+version = "0.1.0"
+description = "An AI phone receptionist for a fictional dental clinic, built to be measured and debugged"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+  "httpx>=0.29,<0.30",
+  "livekit-agents[deepgram,google,groq]>=1.9,<2",
+  "python-dotenv>=1.0",
+  "tzdata>=2025.2",  # zoneinfo has no time zone database on Windows
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "pytest-asyncio>=1.0",
+    "ruff>=0.17.6,<0.18",
+]
+
+[tool.uv]
+# Supply-chain rule: resolve only releases that have been public for at least two weeks.
+exclude-newer = "2026-12-15T00:00:00Z"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/receptionist"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S"]
+ignore = ["S101"]  # assert is how pytest checks

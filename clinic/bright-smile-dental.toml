@@ -1,0 +1,73 @@
+# A fictional clinic. Every name, address and number here is made up.
+name = "Bright Smile Dental"
+timezone = "America/New_York"
+address = "120 Maple Avenue, Suite 4, Springfield"
+phone_for_humans = "the front desk"   # what the agent calls the human it transfers to
+slot_minutes = 30
+booking_horizon_days = 60
+
+# Opening hours per weekday, 24-hour local time. A missing day is closed.
+[hours]
+monday = ["08:30", "17:00"]
+tuesday = ["08:30", "17:00"]
+wednesday = ["08:30", "19:00"]
+thursday = ["08:30", "17:00"]
+friday = ["08:30", "14:00"]
+
+[[closed_dates]]
+date = "2027-01-01"
+reason = "New Year's Day"
+
+[[closed_dates]]
+date = "2027-01-18"
+reason = "staff training"
+
+# Services the agent may book. Anything else is a message for the front desk.
+[[services]]
+key = "checkup"
+name = "check-up and cleaning"
+minutes = 60
+price = "$120, or covered by most insurance plans"
+
+[[services]]
+key = "consultation"
+name = "new patient consultation"
+minutes = 30
+price = "free"
+
+[[services]]
+key = "whitening"
+name = "teeth whitening"
+minutes = 90
+price = "$350"
+
+[[services]]
+key = "emergency"
+name = "emergency visit"
+minutes = 30
+price = "$90 plus treatment"
+
+# Answers the agent may give. It must not invent answers outside this list.
+[[faq]]
+topic = "insurance"
+answer = "We accept most PPO plans, including Delta Dental, Cigna and Aetna. We do not accept HMO plans. Bring your insurance card to the visit."
+
+[[faq]]
+topic = "parking"
+answer = "There is free parking behind the building, and the entrance is wheelchair accessible."
+
+[[faq]]
+topic = "payment"
+answer = "We take cards, cash and HSA cards. Payment plans are available for treatments over $500."
+
+[[faq]]
+topic = "cancellation policy"
+answer = "Please cancel or move an appointment at least 24 hours ahead. Late cancellations may have a $40 fee."
+
+[[faq]]
+topic = "emergencies"
+answer = "For severe pain, swelling or a knocked-out tooth, we keep emergency slots every day we are open. Outside opening hours, go to the nearest emergency room."
+
+[[faq]]
+topic = "children"
+answer = "We see children from age three. A parent or guardian must come to the first visit."

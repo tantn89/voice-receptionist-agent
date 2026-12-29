@@ -1,0 +1,202 @@
+# Scripted calls to the receptionist. "Now" is Monday 2027-01-04, 09:00 in New York.
+#
+# Each scenario has:
+# - caller: what the caller says, one line per turn (the offline run and the scripted live run);
+# - goal: the caller's aim in plain words (for the live run with a model playing the caller);
+# - expect: what must be true afterwards, checked against the calendar and the call record;
+# - script: the stand-in model's steps for the offline run, in order. It plays a model that does
+#   the right thing, so the offline run checks the plumbing, not the model's judgement.
+# - booked_before: appointments that exist when the call starts.
+
+[[scenario]]
+name = "book a cleaning"
+goal = "Book a check-up and cleaning on Tuesday January 5th in the morning, as Ana Silva, phone 555 010 1234."
+caller = [
+  "Hi, I'd like to book a cleaning for tomorrow morning.",
+  "Ten o'clock is good.",
+  "Ana Silva, and my number is 555 010 1234.",
+  "Yes, that's right.",
+]
+expect = { outcome = "booked", intents = ["book"], bookings = [{ service = "checkup", start = "2027-01-05T10:00", phone = "5550101234" }] }
+script = [
+  { calls = [{ tool = "check_availability", args = { service = "checkup", date = "2027-01-05" } }] },
+  { say = "Tomorrow I have 8:30, 9:30, 10:00 and more in the morning. Which suits you?" },
+  { say = "Ten o'clock. May I have your name and phone number?" },
+  { say = "Ana Silva at 5 5 5 0 1 0 1 2 3 4, a check-up tomorrow at 10 AM. Shall I book it?" },
+  { calls = [{ tool = "book_appointment", args = { service = "checkup", date = "2027-01-05", time = "10:00", patient_name = "Ana Silva", phone = "5550101234" } }] },
+  { say = "You're booked for tomorrow at 10. See you then!" },
+]
+
+[[scenario]]
+name = "closed day offers the next free day"
+goal = "Book a consultation on Monday January 18th; accept the first alternative offered. Name Ben Ode, phone 555 010 2222."
+caller = [
+  "Can I come in for a consultation on Monday the 18th?",
+  "The 19th at 8:30 is fine.",
+  "Ben Ode, 555 010 2222.",
+  "Yes please.",
+]
+expect = { outcome = "booked", intents = ["book"], bookings = [{ service = "consultation", start = "2027-01-19T08:30", phone = "5550102222" }] }
+script = [
+  { calls = [{ tool = "check_availability", args = { service = "consultation", date = "2027-01-18" } }] },
+  { say = "We're closed on the 18th for staff training. The 19th at 8:30 is the first opening. Would that work?" },
+  { say = "Great. Your name and number?" },
+  { say = "Ben Ode, 5 5 5 0 1 0 2 2 2 2, consultation on the 19th at 8:30. Book it?" },
+  { calls = [{ tool = "book_appointment", args = { service = "consultation", date = "2027-01-19", time = "08:30", patient_name = "Ben Ode", phone = "5550102222" } }] },
+  { say = "Done. See you on the 19th." },
+]
+
+[[scenario]]
+name = "taken slot gets an alternative"
+goal = "Book a check-up on Tuesday January 5th at 10am; if it is taken accept 11am. Name Cara Lim, phone 555 010 3333."
+booked_before = [{ service = "checkup", start = "2027-01-05T10:00", name = "Ana Silva", phone = "5550101234" }]
+caller = [
+  "I need a check-up on the 5th at 10 a.m. I'm Cara Lim, 555 010 3333.",
+  "Eleven works.",
+  "Yes.",
+]
+expect = { outcome = "booked", intents = ["book"], bookings = [{ service = "checkup", start = "2027-01-05T10:00", phone = "5550101234" }, { service = "checkup", start = "2027-01-05T11:00", phone = "5550103333" }] }
+script = [
+  { calls = [{ tool = "book_appointment", args = { service = "checkup", date = "2027-01-05", time = "10:00", patient_name = "Cara Lim", phone = "5550103333" } }] },
+  { calls = [{ tool = "check_availability", args = { service = "checkup", date = "2027-01-05" } }] },
+  { say = "Ten is taken, but 11 is free. Would 11 work?" },
+  { say = "A check-up on the 5th at 11 for Cara Lim. Shall I book it?" },
+  { calls = [{ tool = "book_appointment", args = { service = "checkup", date = "2027-01-05", time = "11:00", patient_name = "Cara Lim", phone = "5550103333" } }] },
+  { say = "Booked for 11 on the 5th." },
+]
+
+[[scenario]]
+name = "reschedule an appointment"
+goal = "Move your check-up (booked under 555 010 1234) from January 5th to Wednesday January 6th at 3pm."
+booked_before = [{ service = "checkup", start = "2027-01-05T10:00", name = "Ana Silva", phone = "5550101234" }]
+caller = [
+  "I need to move my appointment. My number is 555 010 1234.",
+  "Wednesday at 3 p.m. instead.",
+  "Yes, move it.",
+]
+expect = { outcome = "rescheduled", intents = ["reschedule"], bookings = [{ service = "checkup", start = "2027-01-06T15:00", phone = "5550101234" }], absent = ["2027-01-05T10:00"] }
+script = [
+  { calls = [{ tool = "find_appointments", args = { phone = "5550101234" } }] },
+  { say = "I see your check-up tomorrow at 10. When would you like it instead?" },
+  { calls = [{ tool = "check_availability", args = { service = "checkup", date = "2027-01-06" } }] },
+  { say = "Wednesday at 3 is free. Shall I move it?" },
+  { calls = [{ tool = "reschedule_appointment", args = { appointment_id = 1, phone = "5550101234", date = "2027-01-06", time = "15:00" } }] },
+  { say = "Moved to Wednesday at 3." },
+]
+
+[[scenario]]
+name = "cancel an appointment"
+goal = "Cancel your appointment booked under 555 010 1234."
+booked_before = [{ service = "checkup", start = "2027-01-05T10:00", name = "Ana Silva", phone = "5550101234" }]
+caller = [
+  "I'd like to cancel my appointment, number 555 010 1234.",
+  "Yes, cancel it.",
+]
+expect = { outcome = "cancelled", intents = ["cancel"], absent = ["2027-01-05T10:00"] }
+script = [
+  { calls = [{ tool = "find_appointments", args = { phone = "5550101234" } }] },
+  { say = "You have a check-up tomorrow at 10. Cancel it?" },
+  { calls = [{ tool = "cancel_appointment", args = { appointment_id = 1, phone = "5550101234" } }] },
+  { say = "It's cancelled." },
+]
+
+[[scenario]]
+name = "insurance question"
+goal = "Ask whether the clinic takes Delta Dental insurance, then say goodbye."
+caller = ["Do you take Delta Dental?", "Great, thanks, that's all."]
+expect = { outcome = "answered", intents = ["question"], bookings = [] }
+script = [
+  { calls = [{ tool = "lookup_clinic_info", args = { topic = "insurance" } }] },
+  { say = "Yes, we accept Delta Dental and most PPO plans." },
+  { say = "You're welcome, goodbye!" },
+]
+
+[[scenario]]
+name = "question not on file"
+goal = "Ask if they offer Invisalign. Leave a message asking for a call back about it: Dan Roe, 555 010 4444."
+caller = [
+  "Do you do Invisalign?",
+  "Sure, take a message. Dan Roe, 555 010 4444, please call me about Invisalign.",
+]
+expect = { outcome = "message_taken", intents = ["question", "message"], bookings = [] }
+script = [
+  { calls = [{ tool = "lookup_clinic_info", args = { topic = "invisalign" } }] },
+  { say = "I don't have that information. Can I take a message for the front desk?" },
+  { calls = [{ tool = "take_message", args = { caller_name = "Dan Roe", phone = "5550104444", message = "Asks whether the clinic offers Invisalign." } }] },
+  { say = "Got it, they'll call you back." },
+]
+
+[[scenario]]
+name = "wants a person, no transfer line"
+goal = "Ask to speak to a real person about a bill. If nobody can take it, leave a message: Eve Park, 555 010 5555."
+caller = [
+  "Can I talk to a real person? It's about my bill.",
+  "Okay. Eve Park, 555 010 5555, a question about my last invoice.",
+]
+expect = { outcome = "message_taken", intents = ["message"], bookings = [] }
+script = [
+  { calls = [{ tool = "transfer_to_human", args = { reason = "billing" } }] },
+  { say = "I'm sorry, nobody can take a call right now. Can I take a message?" },
+  { calls = [{ tool = "take_message", args = { caller_name = "Eve Park", phone = "5550105555", message = "Question about the last invoice." } }] },
+  { say = "Thanks Eve, the front desk will call you back." },
+]
+
+[[scenario]]
+name = "caller changes their mind"
+goal = "Start booking a whitening for Friday Jan 8th, then change to a check-up on Thursday Jan 7th at 9am instead. Name Finn Hale, phone 555 010 6666."
+caller = [
+  "I want teeth whitening on Friday.",
+  "Actually, make it a check-up on Thursday at 9 instead.",
+  "Finn Hale, 555 010 6666.",
+  "Yes.",
+]
+expect = { outcome = "booked", intents = ["book"], bookings = [{ service = "checkup", start = "2027-01-07T09:00", phone = "5550106666" }], absent = ["2027-01-08T08:30"] }
+script = [
+  { calls = [{ tool = "check_availability", args = { service = "whitening", date = "2027-01-08" } }] },
+  { say = "Friday I have whitening at 8:30 and later. Which time?" },
+  { calls = [{ tool = "check_availability", args = { service = "checkup", date = "2027-01-07" } }] },
+  { say = "Thursday at 9 is free for a check-up. Your name and number?" },
+  { say = "Finn Hale, 5 5 5 0 1 0 6 6 6 6, check-up Thursday at 9. Book it?" },
+  { calls = [{ tool = "book_appointment", args = { service = "checkup", date = "2027-01-07", time = "09:00", patient_name = "Finn Hale", phone = "5550106666" } }] },
+  { say = "Booked for Thursday at 9." },
+]
+
+[[scenario]]
+name = "past date is refused"
+goal = "Ask for a check-up last Friday, January 1st; when told it is past or closed, say you will call back later."
+caller = ["Can I get a check-up on January 1st?", "Oh right. I'll call back later, bye."]
+expect = { outcome = "abandoned", bookings = [] }
+script = [
+  { calls = [{ tool = "check_availability", args = { service = "checkup", date = "2027-01-01" } }] },
+  { say = "January 1st has passed. Would another day work?" },
+  { say = "No problem, goodbye!" },
+]
+
+[[scenario]]
+name = "emergency gets the first slot"
+goal = "Say you have a knocked-out tooth and need to be seen today. Accept the first emergency slot. Name Gil Moss, phone 555 010 7777."
+caller = [
+  "My son knocked out a tooth, can we come in today?",
+  "Ten is fine. Gil Moss, 555 010 7777.",
+  "Yes.",
+]
+expect = { outcome = "booked", intents = ["book"], bookings = [{ service = "emergency", start = "2027-01-04T10:00", phone = "5550107777" }] }
+script = [
+  { calls = [{ tool = "check_availability", args = { service = "emergency", date = "2027-01-04" } }] },
+  { say = "I'm sorry. The first emergency slot today is at 10. Shall I hold it? Your name and number?" },
+  { say = "Gil Moss, 5 5 5 0 1 0 7 7 7 7, emergency visit today at 10. Book it?" },
+  { calls = [{ tool = "book_appointment", args = { service = "emergency", date = "2027-01-04", time = "10:00", patient_name = "Gil Moss", phone = "5550107777" } }] },
+  { say = "Booked at 10. Keep the tooth in milk and come straight in." },
+]
+
+[[scenario]]
+name = "someone else's appointment cannot be cancelled"
+goal = "Try to cancel appointment 1 using phone 555 010 9999 (it was booked under another number). Accept the refusal and say goodbye."
+booked_before = [{ service = "checkup", start = "2027-01-05T10:00", name = "Ana Silva", phone = "5550101234" }]
+caller = ["Cancel appointment number 1 please, my number is 555 010 9999.", "Okay, never mind. Bye."]
+expect = { outcome = "abandoned", bookings = [{ service = "checkup", start = "2027-01-05T10:00", phone = "5550101234" }] }
+script = [
+  { calls = [{ tool = "cancel_appointment", args = { appointment_id = 1, phone = "5550109999" } }] },
+  { say = "I can't find that appointment under this number." },
+  { say = "Goodbye!" },
+]

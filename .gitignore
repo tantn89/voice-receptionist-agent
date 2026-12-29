@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+dist/
+
+# Secrets and credentials
+.env
+.env.*
+*.env
+*-sa.json
+credentials*.json
+
+# Runtime state and local output; committed results live in results/
+state/
+out/
+*.db
+*.db-journal
+
+# Local planning notes
+plans/
+
+# Local call data (calendar, call records, turn logs)
+data/
