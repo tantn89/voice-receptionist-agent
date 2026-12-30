@@ -14,7 +14,7 @@ import uuid
 
 from dotenv import load_dotenv
 from livekit import rtc
-from livekit.agents import AgentServer, AgentSession, JobContext, cli, inference, llm
+from livekit.agents import AgentServer, AgentSession, JobContext, JobExecutorType, JobProcess, cli, inference, llm
 from livekit.plugins import deepgram, google, groq
 
 from receptionist.call_setup import finish_call, open_call
@@ -45,7 +45,15 @@ def build_session(settings: Settings) -> AgentSession:
     )
 
 
-server = AgentServer()
+def warm_up_audio(_process: JobProcess) -> None:
+    """Build one resampler before any call starts. On Windows the native resampler's FFT tables are
+    filled lazily and not safely from two threads at once: two calls (or a call's input and its
+    output) starting together tripped an assertion in livekit_ffi.dll."""
+    rtc.AudioResampler(48000, 16000).push(rtc.AudioFrame.create(48000, 1, 480))
+
+
+# One process per call: a crash in native audio code then ends that call, not every call on the worker.
+server = AgentServer(job_executor_type=JobExecutorType.PROCESS, setup_fnc=warm_up_audio)
 
 
 @server.rtc_session(agent_name=AGENT_NAME)
@@ -82,7 +90,8 @@ async def answer_call(ctx: JobContext) -> None:
     ctx.add_shutdown_callback(on_shutdown)
     agent = Receptionist(services, build_instructions(clinic, services.tools.clock()),
                          greeting=GREETING.format(name=clinic.name))
-    await session.start(room=ctx.room, agent=agent)
+    # No LiveKit-side recording: the turn log is the record, and caller audio stays off the cloud.
+    await session.start(room=ctx.room, agent=agent, record=False)
 
 
 if __name__ == "__main__":
